@@ -1,6 +1,7 @@
 import React, {useState} from 'react';
 import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,StyleSheet,Alert} from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import Account from './Account';
 const categories=['Kitchen','Living room','Bedroom','Bathroom','Exterior','Landscaping'];
 export default function App(){
  const [photo,setPhoto]=useState(null),[category,setCategory]=useState('Kitchen'),[request,setRequest]=useState(''),[saved,setSaved]=useState([]),[tab,setTab]=useState('Design');
@@ -8,8 +9,8 @@ export default function App(){
  function preview(){if(!photo||!request.trim())return;setSaved(s=>[{id:Date.now(),photo,category,request:request.trim()},...s]);setTab('Gallery');}
  return <SafeAreaView style={s.root}><ScrollView contentContainerStyle={s.body}>
  <Text style={s.brand}>mia.</Text><Text style={s.kicker}>HOME AI  /  PRIVATE PROTOTYPE</Text>
- <View style={s.row}>{['Design','Gallery'].map(t=><Pressable key={t} onPress={()=>setTab(t)} style={[s.pill,tab===t&&s.active]}><Text style={tab===t?s.white:s.ink}>{t}</Text></Pressable>)}</View>
- {tab==='Design'?<><Text style={s.heading}>Imagine your home differently.</Text><Text style={s.sub}>Start with a photo of your space.</Text>
+ <View style={s.row}>{['Design','Gallery','Account'].map(t=><Pressable key={t} onPress={()=>setTab(t)} style={[s.pill,tab===t&&s.active]}><Text style={tab===t?s.white:s.ink}>{t}</Text></Pressable>)}</View>
+ {tab==='Account'?<Account/>:tab==='Design'?<><Text style={s.heading}>Imagine your home differently.</Text><Text style={s.sub}>Start with a photo of your space.</Text>
  <Pressable accessibilityRole="button" onPress={pick} style={s.photo}>{photo?<Image source={{uri:photo}} style={s.image}/>:<Text style={s.ink}>＋ Choose a photo</Text>}</Pressable>
  <Text style={s.label}>What are we transforming?</Text><View style={s.row}>{categories.map(c=><Pressable key={c} onPress={()=>setCategory(c)} style={[s.pill,category===c&&s.active]}><Text style={category===c?s.white:s.ink}>{c}</Text></Pressable>)}</View>
  <Text style={s.label}>Your vision</Text><TextInput accessibilityLabel="Makeover instructions" multiline maxLength={1500} value={request} onChangeText={setRequest} placeholder="Warm oak cabinets, natural stone, soft neutral colors…" style={s.input}/>
