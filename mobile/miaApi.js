@@ -11,7 +11,7 @@ export function savedImageSource(id,token){
  return {uri:BASE+'/api/makeovers/'+encodeURIComponent(id),headers:{Authorization:'Bearer '+token},cache:'reload'};
 }
 // Hard-disabled until an explicitly approved native test release.
-export const generationEnabled=false;
+export const generationEnabled=typeof document!=='undefined';
 let generating=false;
 export function buildMakeoverRequest({category,style,request,budget='Not specified'}){
  const prompt=[category,style,request.trim()].filter(Boolean).join(' — ');
@@ -27,7 +27,7 @@ export async function generateMakeover({asset,token,category,style,request,budge
  const fields=buildMakeoverRequest({category,style,request,budget});
  generating=true;
  try{
- await miaGet('/api/me',token);
+
  const form=new FormData();
  const name=asset.mimeType==='image/png'?'room.png':asset.mimeType==='image/webp'?'room.webp':'room.jpg';
  if(typeof document!=='undefined'){
@@ -35,8 +35,8 @@ export async function generateMakeover({asset,token,category,style,request,budge
   form.append('photo',asset.file,name);
  }else form.append('photo',{uri:asset.uri,name,type:asset.mimeType});
  form.append('request',fields.request);form.append('budget',fields.budget);
- const response=await fetch(BASE+'/api/makeover',{method:'POST',headers:{Authorization:'Bearer '+token},body:form,redirect:'error'});
- if(!response.ok)throw new Error(response.status===402?'No makeover credits remaining.':response.status===401?'Sign in again.':'Makeover failed. Check your saved gallery before retrying.');
+ const response=await fetch(BASE+'/api/mobile-test/makeover',{method:'POST',headers:{Authorization:'Bearer '+token},body:form,redirect:'error'});
+ if(!response.ok){const error=await response.json().catch(()=>({}));throw new Error(typeof error.detail==='string'?error.detail:'Makeover failed. Check your saved gallery before retrying.');}
  const result=await response.json();
  if(!/^data:image\/png;base64,/.test(result.image)||typeof result.request_id!=='string')throw new Error('Unexpected result. Check your saved gallery before retrying.');
  return result;
