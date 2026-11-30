@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "Mia Home AI",
+    "slug": "mia-home-ai",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.miahomeai.mobile"
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose a room photo to preview your makeover."
+        }
+      ]
+    ]
+  }
+}
