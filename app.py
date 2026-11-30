@@ -510,6 +510,15 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test):
                               content=image_bytes, content_type="image/png")
         url, key = credit_config()
         async with httpx.AsyncClient(timeout=12) as http:
+            if mobile_test:
+                seeded = await http.post(url + "/rest/v1/mia_generation_requests",
+                    headers={"apikey": key, "Authorization": "Bearer " + key,
+                             "Content-Type": "application/json", "Prefer": "return=minimal"},
+                    json={"request_id": request_id, "user_id": customer["user_id"],
+                          "credit_type": "free", "status": "completed"})
+                if seeded.status_code >= 400:
+                    logger.error("Mobile test record failed request_id=%s status=%s", request_id, seeded.status_code)
+                    raise HTTPException(503, "Image generated but history recording failed. Do not retry yet.")
             recorded = await http.post(url + "/rest/v1/mia_saved_makeovers",
                 headers={"apikey": key, "Authorization": "Bearer " + key,
                          "Content-Type": "application/json", "Prefer": "return=minimal"},
@@ -517,7 +526,7 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test):
                       "storage_path": storage_path})
         if recorded.status_code >= 400:
             logger.error("Failed to record saved makeover request_id=%s status=%s", request_id, recorded.status_code)
-            raise HTTPException(503, "Could not record saved makeover; credit will be refunded.")
+            raise HTTPException(503, "Image generated but history recording failed. Do not retry yet." if mobile_test else "Could not record saved makeover; credit will be refunded.")
         if not mobile_test:
             finished = await credit_rpc("mia_finish_credit",{"p_user_id":customer["user_id"],"p_request_id":request_id,"p_success":True})
             if finished is not True:
