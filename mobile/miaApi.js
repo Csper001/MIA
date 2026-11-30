@@ -29,7 +29,11 @@ export async function generateMakeover({asset,token,category,style,request,budge
  try{
  await miaGet('/api/me',token);
  const form=new FormData();
- form.append('photo',{uri:asset.uri,name:asset.mimeType==='image/png'?'room.png':asset.mimeType==='image/webp'?'room.webp':'room.jpg',type:asset.mimeType});
+ const name=asset.mimeType==='image/png'?'room.png':asset.mimeType==='image/webp'?'room.webp':'room.jpg';
+ if(typeof document!=='undefined'){
+  if(!asset.file||asset.file.size>10*1024*1024||asset.file.type!==asset.mimeType)throw new Error('Choose a supported photo under 10 MB.');
+  form.append('photo',asset.file,name);
+ }else form.append('photo',{uri:asset.uri,name,type:asset.mimeType});
  form.append('request',fields.request);form.append('budget',fields.budget);
  const response=await fetch(BASE+'/api/makeover',{method:'POST',headers:{Authorization:'Bearer '+token},body:form,redirect:'error'});
  if(!response.ok)throw new Error(response.status===402?'No makeover credits remaining.':response.status===401?'Sign in again.':'Makeover failed. Check your saved gallery before retrying.');
