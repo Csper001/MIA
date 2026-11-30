@@ -15,6 +15,7 @@
           "photosPermission": "Choose a room photo to preview your makeover."
         }
       ]
-    ]
+    ],
+    "scheme": "com.miahomeai.mobile"
   }
 }
