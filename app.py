@@ -32,6 +32,27 @@ async def mia_mascot_image():
 
 
 
+MOBILE_PREVIEW_ORIGIN = "https://mia-mobile-preview.onrender.com"
+MOBILE_TEST_PATH = "/api/mobile-test/makeover"
+
+@app.middleware("http")
+async def mobile_test_cors(request, call_next):
+    from fastapi.responses import Response
+    if request.url.path != MOBILE_TEST_PATH or request.headers.get("origin") != MOBILE_PREVIEW_ORIGIN:
+        return await call_next(request)
+    if request.method == "OPTIONS":
+        if request.headers.get("access-control-request-method") != "POST":
+            return Response(status_code=405)
+        response = Response(status_code=204)
+        response.headers["Access-Control-Allow-Methods"] = "POST"
+        response.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+    else:
+        response = await call_next(request)
+    response.headers["Access-Control-Allow-Origin"] = MOBILE_PREVIEW_ORIGIN
+    response.headers["Vary"] = "Origin"
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
 @app.middleware("http")
 async def public_beta_headers(request, call_next):
     """Public beta: individual API endpoints enforce Supabase authentication."""
@@ -429,6 +450,16 @@ async def advice(photo: UploadFile = File(...), request: str = Form("How can I i
 @app.post("/api/makeover")
 async def makeover(photo: UploadFile = File(...), request: str = Form(...),
                    budget: str = Form("Not specified"), authorization: str | None = Header(default=None)):
+    return await run_makeover(photo, request, budget, authorization, mobile_test=False)
+
+
+@app.post(MOBILE_TEST_PATH)
+async def mobile_test_makeover(photo: UploadFile = File(...), request: str = Form(...),
+                               budget: str = Form("Not specified"), authorization: str | None = Header(default=None)):
+    return await run_makeover(photo, request, budget, authorization, mobile_test=True)
+
+
+async def run_makeover(photo, request, budget, authorization, *, mobile_test):
     if not request.strip() or len(request) > 1500 or len(budget) > 100:
         raise HTTPException(400, "Enter a makeover request (up to 1,500 characters).")
     customer = await verified_customer(authorization)
@@ -447,13 +478,21 @@ async def makeover(photo: UploadFile = File(...), request: str = Form(...),
         f"Customer budget: {budget}. Requested change: {request}"
     )
     try:
-        kind = await credit_rpc("mia_reserve_credit", {"p_user_id":customer["user_id"],"p_request_id":request_id})
-        if kind == "insufficient":
-            raise HTTPException(402,"No makeover credits remaining. Buy three more credits to continue.")
-        if kind not in ("free","paid"):
-            raise HTTPException(503,"Could not reserve a makeover credit.")
-        reserved = True
-        result = await client().images.edit(
+        if mobile_test:
+            slot = await credit_rpc("mia_claim_mobile_test_slot", {"p_user_id":customer["user_id"]})
+            if slot is not True:
+                raise HTTPException(403, "Mobile test access unavailable or five-attempt allowance exhausted.")
+        else:
+            kind = await credit_rpc("mia_reserve_credit", {"p_user_id":customer["user_id"],"p_request_id":request_id})
+            if kind == "insufficient":
+                raise HTTPException(402,"No makeover credits remaining. Buy three more credits to continue.")
+            if kind not in ("free","paid"):
+                raise HTTPException(503,"Could not reserve a makeover credit.")
+            reserved = True
+        image_client = client()
+        if mobile_test:
+            image_client = image_client.with_options(max_retries=0)
+        result = await image_client.images.edit(
             model=os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-1.5"),
             image=buf,
             prompt=prompt,
@@ -479,9 +518,10 @@ async def makeover(photo: UploadFile = File(...), request: str = Form(...),
         if recorded.status_code >= 400:
             logger.error("Failed to record saved makeover request_id=%s status=%s", request_id, recorded.status_code)
             raise HTTPException(503, "Could not record saved makeover; credit will be refunded.")
-        finished = await credit_rpc("mia_finish_credit",{"p_user_id":customer["user_id"],"p_request_id":request_id,"p_success":True})
-        if finished is not True:
-            raise HTTPException(503, "Could not finalize makeover credit. Please contact support before retrying.")
+        if not mobile_test:
+            finished = await credit_rpc("mia_finish_credit",{"p_user_id":customer["user_id"],"p_request_id":request_id,"p_success":True})
+            if finished is not True:
+                raise HTTPException(503, "Could not finalize makeover credit. Please contact support before retrying.")
         success = True
         return {"image": f"data:image/png;base64,{image_b64}", "request_id": request_id}
     except HTTPException:
