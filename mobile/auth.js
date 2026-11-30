@@ -1,0 +1,23 @@
+import 'react-native-url-polyfill/auto';
+import {createClient} from '@supabase/supabase-js';
+import * as SecureStore from 'expo-secure-store';
+import {miaGet} from './miaApi';
+export const callback='com.miahomeai.mobile://login-callback';
+const key=process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+const storage={getItem:k=>SecureStore.getItemAsync(k),setItem:(k,v)=>SecureStore.setItemAsync(k,v),removeItem:k=>SecureStore.deleteItemAsync(k)};
+export const authClient=key?.startsWith('sb_publishable_')?createClient('https://tmyuhplzbjxpwkatxrpp.supabase.co',key,{auth:{storage,flowType:'pkce',persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}}):null;
+export async function sendLink(email){
+ if(!authClient||process.env.EXPO_PUBLIC_MOBILE_AUTH_ENABLED!=='true')throw new Error('Mobile sign-in is not enabled yet.');
+ const {error}=await authClient.auth.signInWithOtp({email:email.trim(),options:{emailRedirectTo:callback,shouldCreateUser:false}});
+ if(error)throw new Error('Could not send sign-in link. Check your email and try again.');
+}
+export async function finishLink(url){
+ if(!authClient||!url)return null;
+ const u=new URL(url);
+ if(u.protocol!=='com.miahomeai.mobile:'||u.hostname!=='login-callback'||(u.pathname!==''&&u.pathname!=='/'))return null;
+ const code=u.searchParams.get('code');
+ if(!code)throw new Error('Invalid or expired sign-in link.');
+ const {data,error}=await authClient.auth.exchangeCodeForSession(code);
+ if(error||!data.session)throw new Error('Sign-in failed. Request another link.');
+ try{await miaGet('/api/me',data.session.access_token);return data.session;}catch(e){await authClient.auth.signOut({scope:'local'});throw e;}
+}
