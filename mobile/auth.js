@@ -3,11 +3,12 @@ import {createClient} from '@supabase/supabase-js';
 import * as SecureStore from 'expo-secure-store';
 import {miaGet} from './miaApi';
 export const callback='com.miahomeai.mobile://login-callback';
-const key=process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+const key=process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || "sb_publishable_-GZ2KEdYbUEVPCDGE8bItg_TAKh_JNB";
+export const mobileAuthEnabled=process.env.EXPO_PUBLIC_MOBILE_AUTH_ENABLED==='true';
 const storage={getItem:k=>SecureStore.getItemAsync(k),setItem:(k,v)=>SecureStore.setItemAsync(k,v),removeItem:k=>SecureStore.deleteItemAsync(k)};
 export const authClient=key?.startsWith('sb_publishable_')?createClient('https://tmyuhplzbjxpwkatxrpp.supabase.co',key,{auth:{storage,flowType:'pkce',persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}}):null;
 export async function sendLink(email){
- if(!authClient||process.env.EXPO_PUBLIC_MOBILE_AUTH_ENABLED!=='true')throw new Error('Mobile sign-in is not enabled yet.');
+ if(!authClient||!mobileAuthEnabled)throw new Error('Mobile sign-in is not enabled yet.');
  const {error}=await authClient.auth.signInWithOtp({email:email.trim(),options:{emailRedirectTo:callback,shouldCreateUser:false}});
  if(error)throw new Error('Could not send sign-in link. Check your email and try again.');
 }
