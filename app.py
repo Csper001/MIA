@@ -21,6 +21,20 @@ ROOT = Path(__file__).parent
 app = FastAPI(title="Mia Home AI", docs_url=None, redoc_url=None, openapi_url=None)
 logger = logging.getLogger("mia.credits")
 
+# Exact-origin browser preview access, disabled unless explicitly configured.
+# CORS is not authentication; all existing endpoint authorization remains mandatory.
+if os.getenv("MIA_ENABLE_MOBILE_PREVIEW_CORS") == "true":
+    from starlette.middleware.cors import CORSMiddleware
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["https://mia-mobile-preview.onrender.com"],
+        allow_methods=["GET", "POST"],
+        allow_headers=["Authorization", "Content-Type"],
+        allow_credentials=False,
+        max_age=300,
+    )
+
+
 @app.get("/static/8328D9E7-F34F-42CA-B931-F9C9A7C1FEB5.png", include_in_schema=False)
 async def mia_mascot_high_res():
     return FileResponse(ROOT / "static" / "8328D9E7-F34F-42CA-B931-F9C9A7C1FEB5.png", media_type="image/png")
