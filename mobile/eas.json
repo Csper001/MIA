@@ -1,0 +1,20 @@
+{
+  "build": {
+    "preview": {
+      "distribution": "internal",
+      "environment": "preview",
+      "env": {
+        "EXPO_PUBLIC_MOBILE_AUTH_ENABLED": "true"
+      }
+    },
+    "simulator": {
+      "ios": {
+        "simulator": true
+      },
+      "environment": "preview",
+      "env": {
+        "EXPO_PUBLIC_MOBILE_AUTH_ENABLED": "false"
+      }
+    }
+  }
+}
