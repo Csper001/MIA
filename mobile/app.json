@@ -14,7 +14,8 @@
         {
           "photosPermission": "Choose a room photo to preview your makeover."
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "scheme": "com.miahomeai.mobile"
   }
