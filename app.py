@@ -446,6 +446,11 @@ async def makeover(photo: UploadFile = File(...), request: str = Form(...),
     if not request.strip() or len(request) > 1500 or len(budget) > 100:
         raise HTTPException(400, "Enter a makeover request (up to 1,500 characters).")
     customer = await verified_customer(authorization)
+    # In isolated test mode all makeover attempts require the approved user and
+    # a durable database reservation. No browser-supplied identity is trusted.
+    if os.getenv("MIA_MOBILE_TEST_ONLY") == "true":
+        if customer["user_id"] != os.getenv("MIA_MOBILE_TEST_USER_ID"):
+            raise HTTPException(403, "This account is not approved for mobile testing.")
     credit_config()  # Fail closed before starting an expensive request.
     buf = await normalized_image(photo)
     await reserve_generation("makeover")
@@ -467,6 +472,10 @@ async def makeover(photo: UploadFile = File(...), request: str = Form(...),
         if kind not in ("free","paid"):
             raise HTTPException(503,"Could not reserve a makeover credit.")
         reserved = True
+        if os.getenv("MIA_MOBILE_TEST_ONLY") == "true":
+            slot = await credit_rpc("mia_claim_mobile_test_slot", {"p_user_id":customer["user_id"]})
+            if slot is not True:
+                raise HTTPException(429, "The approved mobile test allowance has been exhausted.")
         result = await client().images.edit(
             model=os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-1.5"),
             image=buf,
