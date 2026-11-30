@@ -1,0 +1,5 @@
+# Phase 2: verified backend integration
+Render deploy 4f5e971bcf8eb76b32a672d71c4c5e6eaaf6c4c1 runs mia-stripe-checkout, not main. Existing website signs in via Supabase email magic links (signInWithOtp), not passwords.
+Mobile must use PKCE magic links with an exact allowlisted redirect, exchange the returned code, validate session via GET /api/me, and clear private state on logout. Do not request real email links until the redirect is configured and approved. Use secure session storage, no server secret, no token logging. For Expo Go use a development build if custom scheme is unsupported.
+GET /api/makeovers returns {makeovers:[{request_id,created_at}]}; authenticated image endpoint /api/makeovers/{request_id} checks ownership. GET /api/credits may initialize or reconcile credits, so do not call in read-only tests. POST /api/makeover reserves a credit and invokes a billed AI request; keep disabled until explicit approval. Do not call checkout.
+Next: configure approved redirect, implement PKCE and secure storage, test expired/unverified tokens and cross-account isolation, then enable one controlled generation only with approval. No production changes made.
