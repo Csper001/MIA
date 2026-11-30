@@ -10,5 +10,31 @@ export function savedImageSource(id,token){
  if(!token||!/^[0-9a-f-]{36}$/i.test(id))throw new Error('Invalid saved makeover.');
  return {uri:BASE+'/api/makeovers/'+encodeURIComponent(id),headers:{Authorization:'Bearer '+token},cache:'reload'};
 }
-// Deliberately fail closed: no upload or charge in this prototype.
-export async function generateMakeover(){throw new Error('Live AI generation is disabled for private testing.');}
+// Hard-disabled until an explicitly approved native test release.
+export const generationEnabled=false;
+let generating=false;
+export function buildMakeoverRequest({category,style,request,budget='Not specified'}){
+ const prompt=[category,style,request.trim()].filter(Boolean).join(' — ');
+ if(!request.trim()||prompt.length>1500||budget.length>100)throw new Error('Design instructions exceed the allowed length.');
+ return {request:prompt,budget};
+}
+export async function generateMakeover({asset,token,category,style,request,budget}){
+ if(!generationEnabled)throw new Error('Live AI generation is disabled for private testing.');
+ if(generating)throw new Error('A makeover is already in progress.');
+ if(!token||!asset?.uri)throw new Error('Sign in and choose a photo first.');
+ if(!['image/jpeg','image/png','image/webp'].includes(asset.mimeType))throw new Error('Choose a JPEG, PNG or WebP photo.');
+ if(asset.fileSize>10*1024*1024)throw new Error('Choose a photo under 10 MB.');
+ const fields=buildMakeoverRequest({category,style,request,budget});
+ generating=true;
+ try{
+ await miaGet('/api/me',token);
+ const form=new FormData();
+ form.append('photo',{uri:asset.uri,name:asset.mimeType==='image/png'?'room.png':asset.mimeType==='image/webp'?'room.webp':'room.jpg',type:asset.mimeType});
+ form.append('request',fields.request);form.append('budget',fields.budget);
+ const response=await fetch(BASE+'/api/makeover',{method:'POST',headers:{Authorization:'Bearer '+token},body:form,redirect:'error'});
+ if(!response.ok)throw new Error(response.status===402?'No makeover credits remaining.':response.status===401?'Sign in again.':'Makeover failed. Check your saved gallery before retrying.');
+ const result=await response.json();
+ if(!/^data:image\/png;base64,/.test(result.image)||typeof result.request_id!=='string')throw new Error('Unexpected result. Check your saved gallery before retrying.');
+ return result;
+ }finally{generating=false;}
+}
