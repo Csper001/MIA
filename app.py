@@ -477,6 +477,19 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test):
         "This is a visual concept, not a construction drawing or guarantee of feasibility. "
         f"Customer budget: {budget}. Requested change: {request}"
     )
+    if mobile_test:
+        prompt = (
+            "Perform a precise photographic edit, NOT a general redesign. "
+            "The uploaded photograph is the source of truth. Make only the changes explicitly requested. "
+            "Preserve all unrequested objects, walls, surfaces, textures, materials, landscaping, "
+            "architecture, camera viewpoint, proportions and lighting. Do not add decorative features "
+            "or invent walls, structures or textures. Treat category and style as context only; "
+            "the customer's specific instructions override them. If the customer explicitly requests "
+            "a full redesign, change the requested scope but preserve unrequested structural elements. "
+            "For edits near electrical equipment preserve safe access and existing equipment. "
+            "Do not add text or watermarks. This is a visual concept, not a construction assurance. "
+            f"Optional budget context: {budget}. Customer instructions: {request}"
+        )
     try:
         if mobile_test:
             slot = await credit_rpc("mia_claim_mobile_test_slot", {"p_user_id":customer["user_id"]})
