@@ -4,7 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import Account from './Account';
 const categories=['Kitchen','Living room','Bedroom','Bathroom','Exterior','Landscaping'];
 const styles=['Warm modern','Coastal','Traditional','Scandinavian','Farmhouse','Custom'];
-function Mascot({small=false}){const [failed,setFailed]=useState(false);return failed?null:<Image accessibilityLabel="Mia Home AI mascot" source={{uri:'https://miahomeai.com/static/8328D9E7-F34F-42CA-B931-F9C9A7C1FEB5.png'}} onError={()=>setFailed(true)} resizeMode="contain" style={{width:small?110:145,height:small?100:145,alignSelf:'center'}}/>;}
+function Mascot({small=false,banner=false}){const [failed,setFailed]=useState(false);return failed?null:<Image accessibilityLabel="Mia Home AI mascot" source={{uri:'https://miahomeai.com/static/8328D9E7-F34F-42CA-B931-F9C9A7C1FEB5.png'}} onError={()=>setFailed(true)} resizeMode={banner?"contain":"contain"} style={banner?{width:"100%",aspectRatio:1}: {width:small?110:145,height:small?100:145,alignSelf:"center"}}/>;}
 export default function App(){
  const [photo,setPhoto]=useState(null),[category,setCategory]=useState('Kitchen'),[style,setStyle]=useState('Warm modern'),[request,setRequest]=useState(''),[saved,setSaved]=useState([]),[tab,setTab]=useState('Design'),[result,setResult]=useState(null),[compare,setCompare]=useState('Before'),[busy,setBusy]=useState(false);
  async function pick(){try{const p=await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],quality:0.8});if(!p.canceled){setPhoto(p.assets[0].uri);setResult(null);}}catch{Alert.alert('Photo unavailable','Please try another photo.');}}
@@ -16,7 +16,7 @@ export default function App(){
  <View style={s.header}><Text style={s.brand}>mia.</Text><Text style={s.badge}>BETA</Text></View><Text style={s.kicker}>HOME AI  /  YOUR SPACE, REIMAGINED</Text>
  <View style={s.row}>{['Design','Result','Gallery','Account'].map(t=>chip(t,tab===t,()=>setTab(t)))}</View>
  {tab==='Account'?<Account/>:tab==='Design'?<>
- <View style={{flexDirection:"row",alignItems:"center",gap:10}}><View style={{flex:1}}><Text style={s.heading}>A new vision for your home.</Text><Text style={s.sub}>Choose your space, find your style, and tell Mia what you imagine.</Text></View><Mascot/></View>
+ <View style={{marginHorizontal:-24,backgroundColor:"#F7F3EC"}}><Mascot banner/></View>
  <Text style={s.label}>01  Your photo</Text><Pressable accessibilityRole="button" onPress={pick} style={s.photo}>{photo?<Image source={{uri:photo}} style={s.image}/>:<><Text style={s.plus}>＋</Text><Text style={s.label}>Choose a photo</Text><Text style={s.note}>From your photo library</Text></>}</Pressable>{photo&&<Pressable onPress={pick}><Text style={s.link}>Change photo</Text></Pressable>}
  <Text style={s.label}>02  Your space</Text><View style={s.row}>{categories.map(c=>chip(c,category===c,()=>setCategory(c)))}</View>
  <Text style={s.label}>03  Your style</Text><View style={s.row}>{styles.map(c=>chip(c,style===c,()=>setStyle(c)))}</View>
