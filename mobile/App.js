@@ -22,7 +22,7 @@ export default function App(){
  <Text style={s.label}>02  Your space</Text><View style={s.row}>{categories.map(c=>chip(c,category===c,()=>setCategory(c)))}</View>
  <Text style={s.label}>03  Your style</Text><View style={s.row}>{styles.map(c=>chip(c,style===c,()=>setStyle(c)))}</View>
  <Text style={s.label}>04  Your vision</Text><TextInput accessibilityLabel="Makeover instructions" multiline maxLength={1400} value={request} onChangeText={setRequest} placeholder="Warm oak cabinets, natural stone, soft neutral colors…" style={s.input}/><Text style={s.note}>{request.length}/1400</Text>
- <Text style={s.label}>05  Your budget (optional)</Text><View style={s.row}>{['Not specified','Under $500','$500–$2,000','$2,000–$10,000','$10,000+'].map(c=>chip(c,budget===c,()=>setBudget(c)))}</View>
+ <Text style={s.label}>05  Budget (optional)</Text><TextInput accessibilityLabel="Optional renovation budget" value={budget==='Not specified'?'':budget} onChangeText={v=>setBudget(v||'Not specified')} maxLength={100} placeholder="e.g. $5,000, or leave blank" style={[s.input,{minHeight:48}]}/>
  {button('Preview makeover workflow',preview,!photo||!request.trim()||busy)}{busy&&<ActivityIndicator/>}<Text style={s.note}>Demo only. No photo is uploaded. AI generation and payments are disabled.</Text>
  </>:tab==='Result'?<>
  <Text style={s.heading}>Your makeover</Text>{!result?<><Text style={s.sub}>Start a design to see the comparison screen.</Text>{button('Start designing',()=>setTab('Design'))}</>:<>
