@@ -11,7 +11,7 @@ export function savedImageSource(id,token){
  return {uri:BASE+'/api/makeovers/'+encodeURIComponent(id),headers:{Authorization:'Bearer '+token},cache:'reload'};
 }
 // Hard-disabled until an explicitly approved native test release.
-export const generationEnabled=typeof document!=='undefined';
+export const generationEnabled=typeof document!=='undefined'||(process.env.EXPO_PUBLIC_MOBILE_AUTH_ENABLED==='true'&&process.env.EXPO_PUBLIC_NATIVE_GENERATION_ENABLED==='true');
 let generating=false;
 export function buildMakeoverRequest({category,style,request,budget='Not specified'}){
  const prompt=[category,style,request.trim()].filter(Boolean).join(' — ');
@@ -23,7 +23,7 @@ export async function generateMakeover({asset,token,category,style,request,budge
  if(generating)throw new Error('A makeover is already in progress.');
  if(!token||!asset?.uri)throw new Error('Sign in and choose a photo first.');
  if(!['image/jpeg','image/png','image/webp'].includes(asset.mimeType))throw new Error('Choose a JPEG, PNG or WebP photo.');
- if(asset.fileSize>10*1024*1024)throw new Error('Choose a photo under 10 MB.');
+ if((typeof document==='undefined'&&(!Number.isFinite(asset.fileSize)||asset.fileSize<=0))||asset.fileSize>10*1024*1024)throw new Error('Choose a photo under 10 MB.');
  const fields=buildMakeoverRequest({category,style,request,budget});
  generating=true;
  try{
