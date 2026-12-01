@@ -28,9 +28,10 @@ jobs:
           node-version: '22'
       - run: npm install --no-audit --no-fund
       - run: npx expo install --check
+      - run: npx expo-doctor
       - run: npm run build:web
       - run: npx expo export --platform ios
-  sdk55-trial:
+  sdk56-trial:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     defaults:
@@ -43,7 +44,7 @@ jobs:
           node-version: '22'
       - name: Upgrade in disposable runner only
         run: |
-          npm install expo@^55.0.0 --no-audit --no-fund
+          npm install expo@^56.0.0 --no-audit --no-fund
           npx expo install --fix
       - run: npx expo install --check
       - run: npx expo-doctor
