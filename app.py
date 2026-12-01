@@ -38,13 +38,21 @@ MOBILE_TEST_PATH = "/api/mobile-test/makeover"
 @app.middleware("http")
 async def mobile_test_cors(request, call_next):
     from fastapi.responses import Response
-    if request.url.path != MOBILE_TEST_PATH or request.headers.get("origin") != MOBILE_PREVIEW_ORIGIN:
+    import re
+    path = request.url.path
+    allowed_method = (
+        "POST" if path == MOBILE_TEST_PATH else
+        "GET" if path == "/api/makeovers" or re.fullmatch(
+            r"/api/makeovers/[0-9a-fA-F-]{36}", path
+        ) else None
+    )
+    if not allowed_method or request.headers.get("origin") != MOBILE_PREVIEW_ORIGIN:
         return await call_next(request)
     if request.method == "OPTIONS":
-        if request.headers.get("access-control-request-method") != "POST":
+        if request.headers.get("access-control-request-method") != allowed_method:
             return Response(status_code=405)
         response = Response(status_code=204)
-        response.headers["Access-Control-Allow-Methods"] = "POST"
+        response.headers["Access-Control-Allow-Methods"] = allowed_method
         response.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
     else:
         response = await call_next(request)
@@ -52,6 +60,7 @@ async def mobile_test_cors(request, call_next):
     response.headers["Vary"] = "Origin"
     response.headers["Cache-Control"] = "no-store"
     return response
+
 
 @app.middleware("http")
 async def public_beta_headers(request, call_next):
