@@ -31,7 +31,7 @@ jobs:
       - run: npx expo-doctor
       - run: npm run build:web
       - run: npx expo export --platform ios
-  sdk56-trial:
+  sdk57-trial:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     defaults:
@@ -46,9 +46,14 @@ jobs:
         run: |
           npm install expo@^56.0.0 --no-audit --no-fund
           npx expo install --fix
+          npm install expo@^57.0.9 --no-audit --no-fund
+          npx expo install --fix
       - run: npx expo install --check
       - run: npx expo-doctor
       - run: npm run build:web
       - run: npx expo export --platform ios
+      - name: Report dependency audit without changing packages
+        if: always()
+        run: npm audit --omit=dev || true
       - name: Show resolved dependency manifest
         run: cat package.json
