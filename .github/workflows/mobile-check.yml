@@ -29,6 +29,7 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npx expo install --check
       - run: npx expo-doctor
+      - run: npm test
       - run: npm run build:web
       - run: npx expo export --platform ios
       - name: Validate generated iOS configuration without signing
