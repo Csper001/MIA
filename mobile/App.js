@@ -30,7 +30,7 @@ function DesignApp({accountId}){
  return <SafeAreaView style={s.root}><ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
  <View style={s.header}><View style={{gap:1}}><Text style={s.brand}>mia.</Text><Text style={s.kicker}>HOME AI</Text></View><Text style={s.badge}>BETA</Text></View>
  <View style={s.row}>{['Design','Result','Gallery','Account'].map(t=>chip(t,tab===t,()=>setTab(t)))}</View>
- {tab==='Account'?<Account onRefine={openSaved} designBusy={busy}/>:tab==='Design'?<>
+ {tab==='Account'?<Account accountId={accountId} onRefine={openSaved} designBusy={busy}/>:tab==='Design'?<>
  {refining?<View style={s.card}><Text style={s.label}>Refining your existing makeover</Text><Text style={s.note}>Describe only the changes you want. Your earlier version stays in Gallery.</Text>{button(result?'Return to previous result':'Return to saved designs',()=>{setRefining(false);setTab(result?'Result':'Account')},busy)}</View>:<View style={s.banner}><Mascot banner/></View>}
  <Text style={s.label}>01  Your photo</Text><Pressable accessibilityRole="button" onPress={pick} style={s.photo}>{photo?<Image source={{uri:photo}} style={s.image}/>:<><Text style={s.plus}>＋</Text><Text style={s.label}>Choose a photo</Text><Text style={s.note}>From your photo library</Text></>}</Pressable>{photo&&<Pressable onPress={pick}><Text style={s.link}>Change photo</Text></Pressable>}
  <Text style={s.label}>02  Your space</Text><View style={s.row}>{categories.map(c=>chip(c,category===c,()=>setCategory(c)))}</View>
