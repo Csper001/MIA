@@ -2,7 +2,7 @@ import React,{useState,useEffect} from 'react';
 import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,StyleSheet,Alert,ActivityIndicator} from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import Account from './Account';
-import {getTestSession} from './testSession';
+import {getTestSession,watchTestUser} from './testSession';
 import {buildMakeoverRequest,generateMakeover,generationEnabled} from './miaApi';
 const categories=['Kitchen','Living room','Bedroom','Bathroom','Exterior','Landscaping'];
 const styles=['Warm modern','Coastal','Traditional','Scandinavian','Farmhouse','Custom'];
@@ -14,18 +14,24 @@ function Mascot({small=false,banner=false}){
  return <Image accessibilityLabel="Mia Home AI mascot" source={{uri:mascotUri}} onError={()=>setFailed(true)} resizeMode="contain" style={banner?{width:'100%',aspectRatio:ratio||1,alignSelf:'stretch'}:{width:small?110:145,height:small?100:145,alignSelf:'center'}}/>;
 }
 export default function App(){
+ const [accountId,setAccountId]=useState(null);
+ useEffect(()=>watchTestUser(setAccountId),[]);
+ return <DesignApp key={accountId||'signed-out'} accountId={accountId}/>;
+}
+function DesignApp({accountId}){
  const [photo,setPhoto]=useState(null),[asset,setAsset]=useState(null),[refining,setRefining]=useState(false),[error,setError]=useState(''),[category,setCategory]=useState('Kitchen'),[style,setStyle]=useState('Warm modern'),[request,setRequest]=useState(''),[budget,setBudget]=useState('Not specified'),[saved,setSaved]=useState([]),[tab,setTab]=useState('Design'),[result,setResult]=useState(null),[compare,setCompare]=useState('Before'),[busy,setBusy]=useState(false);
  async function pick(){try{const p=await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],quality:0.8});if(!p.canceled){setPhoto(p.assets[0].uri);setAsset(p.assets[0]);setError('');setRefining(false);}}catch{Alert.alert('Photo unavailable','Please try another photo.');}}
- async function preview(){if(!photo||!request.trim()||busy)return;setError('');setBusy(true);try{const fields=buildMakeoverRequest({category,style,request,budget});const item={id:Date.now(),photo,category,style,request:request.trim(),budget:fields.budget,prompt:fields.request,asset};if(generationEnabled){const session=await getTestSession();if(!session){setError('Sign in under Account, then return to Design.');return;}if(!asset){setError('Choose the original photo again.');return;}const output=await generateMakeover({asset,token:session.access_token,category,style,request,budget});item.after=output.image;item.id=output.request_id;}setSaved(v=>v.some(x=>x.id===item.id)?v:[item,...v]);setResult(item);setRefining(false);setCompare(item.after?'After':'Before');setTab('Result');}catch(e){setError(e.message||'Makeover failed.');}finally{setBusy(false);}}
+ async function preview(){if(!photo||!request.trim()||busy)return;setError('');setBusy(true);try{const fields=buildMakeoverRequest({category,style,request,budget});const item={id:Date.now(),photo,category,style,request:request.trim(),budget:fields.budget,prompt:fields.request,asset};if(generationEnabled){const session=await getTestSession();if(!session||session.user.id!==accountId){setError('Sign in under Account, then return to Design.');return;}if(!asset){setError('Choose the original photo again.');return;}const output=await generateMakeover({asset,token:session.access_token,category,style,request,budget});item.after=output.image;item.id=output.request_id;}setSaved(v=>v.some(x=>x.id===item.id)?v:[item,...v]);setResult(item);setRefining(false);setCompare(item.after?'After':'Before');setTab('Result');}catch(e){setError(e.message||'Makeover failed.');}finally{setBusy(false);}}
  async function refine(){if(!result?.after||busy)return;setBusy(true);try{const response=await fetch(result.after);const blob=await response.blob();const file=new File([blob],'makeover.png',{type:'image/png'});setSaved(v=>v.some(x=>x.id===result.id)?v:[result,...v]);setPhoto(result.after);setAsset({uri:result.after,mimeType:'image/png',fileSize:file.size,file});setCategory(result.category);setStyle(result.style);setBudget(result.budget||'Not specified');setRequest('');setError('');setRefining(true);setTab('Design');}catch(e){setError('Could not prepare this rendering for refinement.');}finally{setBusy(false);}}
+ function openSaved(item){if(busy||!accountId)return;setPhoto(item.photo);setAsset(item.asset);setCategory('');setStyle('');setBudget('Not specified');setRequest('');setError('');setResult(null);setRefining(true);setTab('Design');}
  function save(){if(!result)return;setSaved(v=>v.some(x=>x.id===result.id)?v:[result,...v]);setTab('Gallery');}
  function chip(label,selected,onPress){return <Pressable key={label} accessibilityRole="button" accessibilityState={{selected}} onPress={onPress} style={[s.pill,selected&&s.active]}><Text style={selected?s.white:s.ink}>{label}</Text></Pressable>}
  function button(label,onPress,disabled=false){return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[s.button,disabled&&{opacity:.45}]}><Text style={s.white}>{label}</Text></Pressable>}
  return <SafeAreaView style={s.root}><ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
  <View style={s.header}><View style={{gap:1}}><Text style={s.brand}>mia.</Text><Text style={s.kicker}>HOME AI</Text></View><Text style={s.badge}>BETA</Text></View>
  <View style={s.row}>{['Design','Result','Gallery','Account'].map(t=>chip(t,tab===t,()=>setTab(t)))}</View>
- {tab==='Account'?<Account/>:tab==='Design'?<>
- {refining?<View style={s.card}><Text style={s.label}>Refining your existing makeover</Text><Text style={s.note}>Describe only the changes you want. Your earlier version stays in Gallery.</Text>{button('Return to previous result',()=>{setRefining(false);setTab('Result')},busy)}</View>:<View style={s.banner}><Mascot banner/></View>}
+ {tab==='Account'?<Account onRefine={openSaved} designBusy={busy}/>:tab==='Design'?<>
+ {refining?<View style={s.card}><Text style={s.label}>Refining your existing makeover</Text><Text style={s.note}>Describe only the changes you want. Your earlier version stays in Gallery.</Text>{button(result?'Return to previous result':'Return to saved designs',()=>{setRefining(false);setTab(result?'Result':'Account')},busy)}</View>:<View style={s.banner}><Mascot banner/></View>}
  <Text style={s.label}>01  Your photo</Text><Pressable accessibilityRole="button" onPress={pick} style={s.photo}>{photo?<Image source={{uri:photo}} style={s.image}/>:<><Text style={s.plus}>＋</Text><Text style={s.label}>Choose a photo</Text><Text style={s.note}>From your photo library</Text></>}</Pressable>{photo&&<Pressable onPress={pick}><Text style={s.link}>Change photo</Text></Pressable>}
  <Text style={s.label}>02  Your space</Text><View style={s.row}>{categories.map(c=>chip(c,category===c,()=>setCategory(c)))}</View>
  <Text style={s.label}>03  Your style</Text><View style={s.row}>{styles.map(c=>chip(c,style===c,()=>setStyle(c)))}</View>
