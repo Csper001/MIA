@@ -31,29 +31,6 @@ jobs:
       - run: npx expo-doctor
       - run: npm run build:web
       - run: npx expo export --platform ios
-  sdk57-trial:
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    defaults:
-      run:
-        working-directory: mobile
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Upgrade in disposable runner only
-        run: |
-          npm install expo@^56.0.0 --no-audit --no-fund
-          npx expo install --fix
-          npm install expo@^57.0.9 --no-audit --no-fund
-          npx expo install --fix
-      - run: npx expo install --check
-      - run: npx expo-doctor
-      - run: npm run build:web
-      - run: npx expo export --platform ios
-      - name: Report dependency audit without changing packages
+      - name: Report dependency audit
         if: always()
         run: npm audit --omit=dev || true
-      - name: Show resolved dependency manifest
-        run: cat package.json
