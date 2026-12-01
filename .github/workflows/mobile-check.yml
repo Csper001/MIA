@@ -1,0 +1,32 @@
+name: Mobile compatibility
+on:
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/mobile-check.yml'
+  push:
+    branches: ['mobile/native-auth-review']
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/mobile-check.yml'
+permissions:
+  contents: read
+concurrency:
+  group: mobile-check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npx expo install --check
+      - run: npm run build:web
+      - run: npx expo export --platform ios
