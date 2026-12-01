@@ -1,4 +1,5 @@
 // Mobile API contract verified against Render deployment 4f5e971.
+import {materializeUpload} from './refinement';
 const BASE='https://miahomeai.com';
 export async function miaGet(path,token){
  if(!token)throw new Error('Sign in first.');
@@ -11,7 +12,7 @@ export function savedImageSource(id,token){
  return {uri:BASE+'/api/makeovers/'+encodeURIComponent(id),headers:{Authorization:'Bearer '+token},cache:'reload'};
 }
 // Hard-disabled until an explicitly approved native test release.
-export const generationEnabled=typeof document!=='undefined';
+export const generationEnabled=typeof document!=='undefined'||(process.env.EXPO_PUBLIC_MOBILE_AUTH_ENABLED==='true'&&process.env.EXPO_PUBLIC_NATIVE_GENERATION_ENABLED==='true');
 let generating=false;
 export function buildMakeoverRequest({category,style,request,budget='Not specified'}){
  const prompt=[category,style,request.trim()].filter(Boolean).join(' — ');
@@ -23,9 +24,10 @@ export async function generateMakeover({asset,token,category,style,request,budge
  if(generating)throw new Error('A makeover is already in progress.');
  if(!token||!asset?.uri)throw new Error('Sign in and choose a photo first.');
  if(!['image/jpeg','image/png','image/webp'].includes(asset.mimeType))throw new Error('Choose a JPEG, PNG or WebP photo.');
- if(asset.fileSize>10*1024*1024)throw new Error('Choose a photo under 10 MB.');
+ if((typeof document==='undefined'&&(!Number.isFinite(asset.fileSize)||asset.fileSize<=0))||asset.fileSize>10*1024*1024)throw new Error('Choose a photo under 10 MB.');
  const fields=buildMakeoverRequest({category,style,request,budget});
  generating=true;
+ let upload;
  try{
 
  const form=new FormData();
@@ -33,12 +35,12 @@ export async function generateMakeover({asset,token,category,style,request,budge
  if(typeof document!=='undefined'){
   if(!asset.file||asset.file.size>10*1024*1024||asset.file.type!==asset.mimeType)throw new Error('Choose a supported photo under 10 MB.');
   form.append('photo',asset.file,name);
- }else form.append('photo',{uri:asset.uri,name,type:asset.mimeType});
+ }else{upload=await materializeUpload(asset);form.append('photo',{uri:upload.uri,name,type:asset.mimeType});}
  form.append('request',fields.request);form.append('budget',fields.budget);
  const response=await fetch(BASE+'/api/mobile-test/makeover',{method:'POST',headers:{Authorization:'Bearer '+token},body:form,redirect:'error'});
  if(!response.ok){const error=await response.json().catch(()=>({}));throw new Error(typeof error.detail==='string'?error.detail:'Makeover failed. Check your saved gallery before retrying.');}
  const result=await response.json();
  if(!/^data:image\/png;base64,/.test(result.image)||typeof result.request_id!=='string')throw new Error('Unexpected result. Check your saved gallery before retrying.');
  return result;
- }finally{generating=false;}
+ }finally{try{if(upload)await upload.cleanup();}finally{generating=false;}}
 }
