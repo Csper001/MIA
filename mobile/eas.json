@@ -23,7 +23,8 @@
         "EXPO_PUBLIC_MOBILE_AUTH_ENABLED": "true"
       },
       "ios": {
-        "simulator": false
+        "simulator": false,
+        "image": "latest"
       }
     }
   }
