@@ -17,6 +17,12 @@
       ],
       "expo-secure-store"
     ],
-    "scheme": "com.miahomeai.mobile"
+    "scheme": "com.miahomeai.mobile",
+    "owner": "csper001s-team",
+    "extra": {
+      "eas": {
+        "projectId": "49bc588f-d1f2-4abb-8d9f-955429909369"
+      }
+    }
   }
 }
