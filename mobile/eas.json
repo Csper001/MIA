@@ -15,6 +15,17 @@
       "env": {
         "EXPO_PUBLIC_MOBILE_AUTH_ENABLED": "false"
       }
+    },
+    "testflight": {
+      "distribution": "store",
+      "environment": "preview",
+      "env": {
+        "EXPO_PUBLIC_MOBILE_AUTH_ENABLED": "true"
+      },
+      "ios": {
+        "simulator": false,
+        "image": "latest"
+      }
     }
   }
 }
