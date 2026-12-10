@@ -32,7 +32,9 @@
   },
   "submit": {
     "testflight": {
-      "ios": {}
+      "ios": {
+        "ascAppId": "6845186047"
+      }
     }
   }
 }
