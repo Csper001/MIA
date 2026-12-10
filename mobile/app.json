@@ -2,11 +2,12 @@
   "expo": {
     "name": "Mia Home AI",
     "slug": "mia-home-ai",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "orientation": "portrait",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.miahomeai.mobile"
+      "bundleIdentifier": "com.miahomeai.mobile",
+      "buildNumber": "2"
     },
     "plugins": [
       [
@@ -23,6 +24,12 @@
       "eas": {
         "projectId": "49bc588f-d1f2-4abb-8d9f-955429909369"
       }
+    },
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/49bc588f-d1f2-4abb-8d9f-955429909369"
     }
   }
 }
