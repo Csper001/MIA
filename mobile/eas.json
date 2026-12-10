@@ -25,7 +25,13 @@
       "ios": {
         "simulator": false,
         "image": "latest"
-      }
+      },
+      "channel": "testflight"
+    }
+  },
+  "submit": {
+    "testflight": {
+      "ios": {}
     }
   }
 }
