@@ -20,7 +20,8 @@
       "distribution": "store",
       "environment": "preview",
       "env": {
-        "EXPO_PUBLIC_MOBILE_AUTH_ENABLED": "true"
+        "EXPO_PUBLIC_MOBILE_AUTH_ENABLED": "true",
+        "EXPO_PUBLIC_NATIVE_GENERATION_ENABLED": "true"
       },
       "ios": {
         "simulator": false,
