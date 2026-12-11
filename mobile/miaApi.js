@@ -1,4 +1,6 @@
 // Mobile API contract verified against Render deployment 4f5e971.
+import {File} from 'expo-file-system';
+import {fetch as expoFetch} from 'expo/fetch';
 import {materializeUpload} from './refinement';
 const BASE='https://miahomeai.com';
 export async function miaGet(path,token){
@@ -35,9 +37,10 @@ export async function generateMakeover({asset,token,category,style,request,budge
  if(typeof document!=='undefined'){
   if(!asset.file||asset.file.size>10*1024*1024||asset.file.type!==asset.mimeType)throw new Error('Choose a supported photo under 10 MB.');
   form.append('photo',asset.file,name);
- }else{upload=await materializeUpload(asset);form.append('photo',{uri:upload.uri,name,type:asset.mimeType});}
+ }else{upload=await materializeUpload(asset);const file=new File(upload.uri);if(!file.exists||file.size<=0||file.size>10*1024*1024)throw new Error('Choose a readable photo under 10 MB.');form.append('photo',file,name);}
  form.append('request',fields.request);form.append('budget',fields.budget);
- const response=await fetch(BASE+'/api/mobile-test/makeover',{method:'POST',headers:{Authorization:'Bearer '+token},body:form,redirect:'error'});
+ const send=typeof document==='undefined'?expoFetch:fetch;
+ const response=await send(BASE+'/api/mobile-test/makeover',{method:'POST',headers:{Authorization:'Bearer '+token},body:form,redirect:'error'});
  if(!response.ok){const error=await response.json().catch(()=>({}));throw new Error(typeof error.detail==='string'?error.detail:'Makeover failed. Check your saved gallery before retrying.');}
  const result=await response.json();
  if(!/^data:image\/png;base64,/.test(result.image)||typeof result.request_id!=='string')throw new Error('Unexpected result. Check your saved gallery before retrying.');
