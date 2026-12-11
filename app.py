@@ -516,7 +516,7 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test):
             image_client = image_client.with_options(max_retries=0)
         result = await image_client.images.edit(
             model=os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-1.5"),
-            image=buf,
+            image=("room.png", buf, "image/png"),
             prompt=prompt,
             size="1024x1024",
         )
@@ -558,6 +558,21 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test):
     except HTTPException:
         raise
     except Exception as exc:
+        # Log structured upstream diagnostics only; never log bodies, prompts or credentials.
+        def safe_field(value):
+            if isinstance(value, str) and len(value) <= 100 and all(
+                ch.isascii() and (ch.isalnum() or ch in "_.-[]") for ch in value
+            ):
+                return value
+            return None
+        status = getattr(exc, "status_code", None)
+        logger.warning(
+            "Makeover failure request_id=%s exception=%s upstream_status=%s code=%s param=%s upstream_request_id=%s",
+            request_id, type(exc).__name__, status if isinstance(status, int) else None,
+            safe_field(getattr(exc, "code", None)),
+            safe_field(getattr(exc, "param", None)),
+            safe_field(getattr(exc, "request_id", None)),
+        )
         raise HTTPException(502, f"Image generation failed: {type(exc).__name__}. Check model access, billing, and image API parameters.") from exc
     finally:
         # Keep refund cleanup running even if Safari disconnects mid-request.
