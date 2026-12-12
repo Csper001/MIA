@@ -30,7 +30,7 @@ function MiaLoading(){
   <Text style={s.brand}>mia.</Text>
   <Text style={s.thought}>• • •</Text>
   <Animated.View style={{transform:[{translateY:motion.interpolate({inputRange:[0,1],outputRange:[0,-12]})}]}}>
-   <Mascot/>
+   <Image accessibilityLabel="Mia imagining your new design" source={require('./mia-thinking.png')} resizeMode="contain" style={{width:210,height:280,alignSelf:'center'}}/>
   </Animated.View>
   <Animated.Text style={[s.sparkles,{opacity:motion.interpolate({inputRange:[0,1],outputRange:[.35,1]})}]}>✦　✧　✦</Animated.Text>
   <Text accessibilityLiveRegion="polite" style={[s.heading,{fontSize:24,textAlign:'center'}]}>{loadingMessages[message]}</Text>
