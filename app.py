@@ -109,6 +109,22 @@ async def reserve_generation(kind: str):
         _inflight[kind] += 1
 
 
+def durable_limits_enabled():
+    return os.getenv("MIA_DURABLE_LIMITS_ENABLED") == "true"
+
+async def claim_durable_attempt(kind: str):
+    if not durable_limits_enabled():
+        return
+    # Explicit caps required; missing or invalid settings fail closed.
+    prefix = "MIA_" + kind.upper()
+    daily = _positive_limit(prefix + "_DURABLE_DAILY_LIMIT", 0)
+    monthly = _positive_limit(prefix + "_DURABLE_MONTHLY_LIMIT", 0)
+    allowed = await credit_rpc("mia_claim_durable_attempt", {
+        "p_kind": kind, "p_daily_limit": daily, "p_monthly_limit": monthly
+    })
+    if allowed is not True:
+        raise HTTPException(429, "Mia's generation capacity is reached. Please try again later.")
+
 async def release_generation(kind: str):
     async with _usage_lock:
         _inflight[kind] = max(0, _inflight[kind] - 1)
@@ -440,7 +456,8 @@ async def advice(photo: UploadFile = File(...), request: str = Form("How can I i
     await reserve_generation("advice")
     encoded = base64.b64encode(buf.getvalue()).decode("ascii")
     try:
-        result = await client().responses.create(
+        await claim_durable_attempt("advice")
+        result = await client().with_options(max_retries=0).responses.create(
             model=os.getenv("OPENAI_TEXT_MODEL", "gpt-4.1-mini"),
             instructions=PERSONA,
             input=[{"role": "user", "content": [
@@ -468,7 +485,15 @@ async def mobile_test_makeover(photo: UploadFile = File(...), request: str = For
     return await run_makeover(photo, request, budget, authorization, mobile_test=True)
 
 
-async def run_makeover(photo, request, budget, authorization, *, mobile_test):
+@app.post("/api/mobile/makeover")
+async def mobile_customer_makeover(photo: UploadFile = File(...), request: str = Form(...),
+                                  budget: str = Form("Not specified"), authorization: str | None = Header(default=None)):
+    if os.getenv("MIA_PUBLIC_MOBILE_ENABLED") != "true" or not durable_limits_enabled():
+        raise HTTPException(503, "Customer generation is not available yet.")
+    return await run_makeover(photo, request, budget, authorization, mobile_test=False, precise_edit=True)
+
+
+async def run_makeover(photo, request, budget, authorization, *, mobile_test, precise_edit=False):
     if not request.strip() or len(request) > 1500 or len(budget) > 100:
         raise HTTPException(400, "Enter a makeover request (up to 1,500 characters).")
     customer = await verified_customer(authorization)
@@ -486,7 +511,7 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test):
         "This is a visual concept, not a construction drawing or guarantee of feasibility. "
         f"Customer budget: {budget}. Requested change: {request}"
     )
-    if mobile_test:
+    if mobile_test or precise_edit:
         prompt = (
             "Perform a precise photographic edit, NOT a general redesign. "
             "The uploaded photograph is the source of truth. Make only the changes explicitly requested. "
@@ -507,13 +532,12 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test):
         else:
             kind = await credit_rpc("mia_reserve_credit", {"p_user_id":customer["user_id"],"p_request_id":request_id})
             if kind == "insufficient":
-                raise HTTPException(402,"No makeover credits remaining. Buy three more credits to continue.")
+                raise HTTPException(402,"You have used your available makeovers.")
             if kind not in ("free","paid"):
                 raise HTTPException(503,"Could not reserve a makeover credit.")
             reserved = True
-        image_client = client()
-        if mobile_test:
-            image_client = image_client.with_options(max_retries=0)
+        await claim_durable_attempt("makeover")
+        image_client = client().with_options(max_retries=0)
         result = await image_client.images.edit(
             model=os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-1.5"),
             image=("room.png", buf, "image/png"),
