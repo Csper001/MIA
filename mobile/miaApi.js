@@ -21,8 +21,10 @@ export function buildMakeoverRequest({category,style,request,budget='Not specifi
  if(!request.trim()||prompt.length>1500||budget.length>100)throw new Error('Design instructions exceed the allowed length.');
  return {request:prompt,budget};
 }
-export async function generateMakeover({asset,token,category,style,request,budget}){
+export async function generateMakeover({asset,token,category,style,request,budget,aiConsent=false}){
  if(!generationEnabled)throw new Error('Live AI generation is disabled for private testing.');
+ const publicMode=process.env.EXPO_PUBLIC_PUBLIC_ACCOUNTS_ENABLED==='true';
+ if(publicMode&&aiConsent!==true)throw new Error('Please confirm AI photo sharing before generating.');
  if(generating)throw new Error('A makeover is already in progress.');
  if(!token||!asset?.uri)throw new Error('Sign in and choose a photo first.');
  if(!['image/jpeg','image/png','image/webp'].includes(asset.mimeType))throw new Error('Choose a JPEG, PNG or WebP photo.');
@@ -41,8 +43,8 @@ export async function generateMakeover({asset,token,category,style,request,budge
  form.append('request',fields.request);form.append('budget',fields.budget);
  const send=typeof document==='undefined'?expoFetch:fetch;
  // Keep installed beta clients on the existing allowance route.
- const route=process.env.EXPO_PUBLIC_PUBLIC_ACCOUNTS_ENABLED==='true'?'/api/mobile/makeover':'/api/mobile-test/makeover';
- const response=await send(BASE+route,{method:'POST',headers:{Authorization:'Bearer '+token},body:form,redirect:'error'});
+ const route=publicMode?'/api/mobile/makeover':'/api/mobile-test/makeover';
+ const response=await send(BASE+route,{method:'POST',headers:{Authorization:'Bearer '+token,...(publicMode?{'X-Mia-AI-Consent':'v1'}:{})},body:form,redirect:'error'});
  if(!response.ok){
   const error=await response.json().catch(()=>({}));
   if(response.status===402)throw new Error('You have no makeovers remaining. Your saved gallery is still available.');
