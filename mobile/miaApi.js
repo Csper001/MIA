@@ -57,3 +57,13 @@ export async function generateMakeover({asset,token,category,style,request,budge
  return result;
  }finally{try{if(upload)await upload.cleanup();}finally{generating=false;}}
 }
+
+// Deletion requests only initiate processing; the server returns the recorded timestamp.
+export async function requestAccountDeletion(token){
+ if(!token)throw new Error('Sign in first.');
+ const response=await fetch(BASE+'/api/account/deletion',{method:'POST',headers:{Authorization:'Bearer '+token,'X-Mia-Delete-Confirmation':'delete-account'},redirect:'error'});
+ if(!response.ok)throw new Error('Could not confirm the deletion request. Refresh your account before retrying.');
+ const data=await response.json();
+ if(typeof data.requested_at!=='string'||!Number.isInteger(data.processing_days))throw new Error('Could not confirm the deletion request.');
+ return data;
+}
