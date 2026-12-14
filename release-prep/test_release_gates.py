@@ -22,8 +22,24 @@ class ReleaseGateTests(unittest.IsolatedAsyncioTestCase):
                 await mia.mobile_customer_makeover(None, 'design', 'Not specified', 'Bearer fake', 'v1')
             self.assertEqual(caught.exception.status_code, 503)
 
-    async def test_missing_consent_rejected_before_generation(self):
+    async def test_public_generation_requires_deletion_readiness(self):
         flags = {'MIA_PUBLIC_MOBILE_ENABLED':'true','MIA_DURABLE_LIMITS_ENABLED':'true'}
+        with patch.dict(os.environ, flags, clear=True), patch.object(mia, 'run_makeover', new_callable=AsyncMock) as generate:
+            with self.assertRaises(HTTPException) as caught:
+                await mia.mobile_customer_makeover(None, 'design', 'Not specified', 'Bearer fake', 'v1')
+            self.assertEqual(caught.exception.status_code, 503)
+            generate.assert_not_awaited()
+
+    async def test_pending_deletion_stops_generation_before_image_processing(self):
+        flags = {'MIA_ACCOUNT_DELETION_ENABLED':'true','MIA_DELETION_MAX_DAYS':'7'}
+        with patch.dict(os.environ, flags, clear=True), patch.object(mia, 'verified_customer', new_callable=AsyncMock, return_value={'user_id':'owner'}), patch.object(mia, 'pending_deletion', new_callable=AsyncMock, return_value='2026-12-14T00:00:00Z'), patch.object(mia, 'normalized_image', new_callable=AsyncMock) as normalize:
+            with self.assertRaises(HTTPException) as caught:
+                await mia.run_makeover(None, 'design', 'Not specified', 'Bearer fake', mobile_test=False)
+            self.assertEqual(caught.exception.status_code, 403)
+            normalize.assert_not_awaited()
+
+    async def test_missing_consent_rejected_before_generation(self):
+        flags = {'MIA_PUBLIC_MOBILE_ENABLED':'true','MIA_DURABLE_LIMITS_ENABLED':'true','MIA_ACCOUNT_DELETION_ENABLED':'true','MIA_DELETION_MAX_DAYS':'7'}
         with patch.dict(os.environ, flags, clear=True), patch.object(mia, 'run_makeover', new_callable=AsyncMock) as generate:
             with self.assertRaises(HTTPException) as caught:
                 await mia.mobile_customer_makeover(None, 'design', 'Not specified', 'Bearer fake', None)
@@ -31,7 +47,7 @@ class ReleaseGateTests(unittest.IsolatedAsyncioTestCase):
             generate.assert_not_awaited()
 
     async def test_customer_endpoint_uses_credit_route_and_precise_prompt(self):
-        flags = {'MIA_PUBLIC_MOBILE_ENABLED':'true','MIA_DURABLE_LIMITS_ENABLED':'true'}
+        flags = {'MIA_PUBLIC_MOBILE_ENABLED':'true','MIA_DURABLE_LIMITS_ENABLED':'true','MIA_ACCOUNT_DELETION_ENABLED':'true','MIA_DELETION_MAX_DAYS':'7'}
         with patch.dict(os.environ, flags, clear=True), patch.object(mia, 'run_makeover', new_callable=AsyncMock) as generate:
             await mia.mobile_customer_makeover(None, 'design', 'Not specified', 'Bearer fake', 'v1')
             generate.assert_awaited_once_with(None, 'design', 'Not specified', 'Bearer fake', mobile_test=False, precise_edit=True)
