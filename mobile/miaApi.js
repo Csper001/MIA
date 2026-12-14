@@ -40,8 +40,16 @@ export async function generateMakeover({asset,token,category,style,request,budge
  }else{upload=await materializeUpload(asset);const file=new File(upload.uri);if(!file.exists||file.size<=0||file.size>10*1024*1024)throw new Error('Choose a readable photo under 10 MB.');form.append('photo',file,name);}
  form.append('request',fields.request);form.append('budget',fields.budget);
  const send=typeof document==='undefined'?expoFetch:fetch;
- const response=await send(BASE+'/api/mobile-test/makeover',{method:'POST',headers:{Authorization:'Bearer '+token},body:form,redirect:'error'});
- if(!response.ok){const error=await response.json().catch(()=>({}));throw new Error(typeof error.detail==='string'?error.detail:'Makeover failed. Check your saved gallery before retrying.');}
+ // Keep installed beta clients on the existing allowance route.
+ const route=process.env.EXPO_PUBLIC_PUBLIC_ACCOUNTS_ENABLED==='true'?'/api/mobile/makeover':'/api/mobile-test/makeover';
+ const response=await send(BASE+route,{method:'POST',headers:{Authorization:'Bearer '+token},body:form,redirect:'error'});
+ if(!response.ok){
+  const error=await response.json().catch(()=>({}));
+  if(response.status===402)throw new Error('You have no makeovers remaining. Your saved gallery is still available.');
+  if(response.status===429)throw new Error('Mia is temporarily at capacity. Please try again later.');
+  if(response.status===403&&typeof error.detail==='string'&&error.detail.includes('five-attempt'))throw new Error('Your beta generation allowance is unavailable or has been used. Contact Mia support.');
+  throw new Error(typeof error.detail==='string'?error.detail:'Makeover failed. Check your saved gallery before retrying.');
+ }
  const result=await response.json();
  if(!/^data:image\/png;base64,/.test(result.image)||typeof result.request_id!=='string')throw new Error('Unexpected result. Check your saved gallery before retrying.');
  return result;
