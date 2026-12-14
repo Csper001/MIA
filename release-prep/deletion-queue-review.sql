@@ -19,7 +19,7 @@ alter table public.mia_active_makeovers enable row level security;
 revoke all on public.mia_active_makeovers from public, anon, authenticated;
 grant select, insert, delete on public.mia_active_makeovers to service_role;
 create function public.mia_begin_makeover_for_deletion_guard(p_user_id uuid,p_request_id uuid)
-returns boolean language plpgsql security invoker set search_path='' as $
+returns boolean language plpgsql security invoker set search_path='' as $$
 begin
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_user_id::text,837492));
   if exists(select 1 from public.mia_account_deletion_requests where user_id=p_user_id) then
@@ -28,16 +28,16 @@ begin
   insert into public.mia_active_makeovers(user_id,request_id) values(p_user_id,p_request_id);
   return true;
 end;
-$;
+$$;
 revoke all on function public.mia_begin_makeover_for_deletion_guard(uuid,uuid) from public, anon, authenticated;
 grant execute on function public.mia_begin_makeover_for_deletion_guard(uuid,uuid) to service_role;
 create function public.mia_end_makeover_for_deletion_guard(p_user_id uuid,p_request_id uuid)
-returns boolean language plpgsql security invoker set search_path='' as $
+returns boolean language plpgsql security invoker set search_path='' as $$
 begin
   delete from public.mia_active_makeovers where user_id=p_user_id and request_id=p_request_id;
   return true;
 end;
-$;
+$$;
 revoke all on function public.mia_end_makeover_for_deletion_guard(uuid,uuid) from public, anon, authenticated;
 grant execute on function public.mia_end_makeover_for_deletion_guard(uuid,uuid) to service_role;
 create function public.mia_request_account_deletion(p_user_id uuid)
