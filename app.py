@@ -487,9 +487,12 @@ async def mobile_test_makeover(photo: UploadFile = File(...), request: str = For
 
 @app.post("/api/mobile/makeover")
 async def mobile_customer_makeover(photo: UploadFile = File(...), request: str = Form(...),
-                                  budget: str = Form("Not specified"), authorization: str | None = Header(default=None)):
+                                  budget: str = Form("Not specified"), authorization: str | None = Header(default=None),
+                                  x_mia_ai_consent: str | None = Header(default=None)):
     if os.getenv("MIA_PUBLIC_MOBILE_ENABLED") != "true" or not durable_limits_enabled():
         raise HTTPException(503, "Customer generation is not available yet.")
+    if x_mia_ai_consent != "v1":
+        raise HTTPException(400, "Please confirm AI photo sharing before generating.")
     return await run_makeover(photo, request, budget, authorization, mobile_test=False, precise_edit=True)
 
 
