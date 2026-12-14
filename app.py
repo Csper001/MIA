@@ -308,6 +308,56 @@ async def storage_request(method: str, path: str, *, content: bytes | None = Non
     return response
 
 
+def deletion_processing_days():
+    if os.getenv("MIA_ACCOUNT_DELETION_ENABLED") != "true":
+        return None
+    try:
+        days = int(os.getenv("MIA_DELETION_MAX_DAYS", "0"))
+    except ValueError:
+        return None
+    return days if 1 <= days <= 30 else None
+
+
+async def pending_deletion(customer):
+    url, key = credit_config()
+    try:
+        async with httpx.AsyncClient(timeout=12) as http:
+            response = await http.get(url + "/rest/v1/mia_account_deletion_requests",
+                params={"user_id": "eq." + customer["user_id"], "select": "requested_at", "limit": "1"},
+                headers={"apikey": key, "Authorization": "Bearer " + key})
+    except httpx.HTTPError as exc:
+        raise HTTPException(503, "Account deletion status unavailable.") from exc
+    if response.status_code != 200:
+        raise HTTPException(503, "Account deletion status unavailable.")
+    rows = response.json()
+    return rows[0]["requested_at"] if rows else None
+
+
+@app.get("/api/account/deletion")
+async def account_deletion_status(authorization: str | None = Header(default=None)):
+    days = deletion_processing_days()
+    if days is None:
+        raise HTTPException(503, "Account deletion is not enabled yet.")
+    customer = await verified_customer(authorization)
+    return {"requested_at": await pending_deletion(customer), "processing_days": days}
+
+
+@app.post("/api/account/deletion")
+async def request_account_deletion(authorization: str | None = Header(default=None),
+                                   x_mia_delete_confirmation: str | None = Header(default=None)):
+    # Keep disabled until the end-to-end deletion processor and notice are ready.
+    days = deletion_processing_days()
+    if days is None:
+        raise HTTPException(503, "Account deletion is not enabled yet.")
+    customer = await verified_customer(authorization)
+    if x_mia_delete_confirmation != "delete-account":
+        raise HTTPException(400, "Confirm account deletion first.")
+    requested = await credit_rpc("mia_request_account_deletion", {"p_user_id": customer["user_id"]})
+    if not isinstance(requested, str) or not requested:
+        raise HTTPException(503, "Unable to confirm deletion request.")
+    return {"requested_at": requested, "processing_days": days}
+
+
 @app.get("/api/makeovers")
 async def saved_makeovers(authorization: str | None = Header(default=None)):
     customer = await verified_customer(authorization)
@@ -500,6 +550,8 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test, pr
     if not request.strip() or len(request) > 1500 or len(budget) > 100:
         raise HTTPException(400, "Enter a makeover request (up to 1,500 characters).")
     customer = await verified_customer(authorization)
+    if deletion_processing_days() is not None and await pending_deletion(customer):
+        raise HTTPException(403, "Your account deletion is pending. New makeovers are unavailable.")
     credit_config()  # Fail closed before starting an expensive request.
     buf = await normalized_image(photo)
     await reserve_generation("makeover")
