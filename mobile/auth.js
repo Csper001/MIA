@@ -22,3 +22,13 @@ export async function finishLink(url){
  if(error||!data.session)throw new Error('Sign-in failed. Request another link.');
  try{await miaGet('/api/me',data.session.access_token);return data.session;}catch(e){await authClient.auth.signOut({scope:'local'});throw e;}
 }
+
+// Release gate: keep off until backend spend controls and email verification are tested.
+export const publicAccountsEnabled=process.env.EXPO_PUBLIC_PUBLIC_ACCOUNTS_ENABLED==='true';
+export async function registerAccount(email,password){
+ if(!authClient||!mobileAuthEnabled||!publicAccountsEnabled)throw new Error('Registration is not available yet.');
+ if(password.length<12)throw new Error('Choose a password with at least 12 characters.');
+ const {data,error}=await authClient.auth.signUp({email:email.trim(),password,options:{emailRedirectTo:callback}});
+ if(error)throw new Error('Unable to register. Check your details or use an email sign-in link.');
+ if(data.session&&!data.user?.email_confirmed_at){await authClient.auth.signOut({scope:'local'});}
+}
