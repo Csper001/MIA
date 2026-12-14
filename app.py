@@ -539,7 +539,7 @@ async def mobile_test_makeover(photo: UploadFile = File(...), request: str = For
 async def mobile_customer_makeover(photo: UploadFile = File(...), request: str = Form(...),
                                   budget: str = Form("Not specified"), authorization: str | None = Header(default=None),
                                   x_mia_ai_consent: str | None = Header(default=None)):
-    if os.getenv("MIA_PUBLIC_MOBILE_ENABLED") != "true" or not durable_limits_enabled():
+    if os.getenv("MIA_PUBLIC_MOBILE_ENABLED") != "true" or not durable_limits_enabled() or deletion_processing_days() is None:
         raise HTTPException(503, "Customer generation is not available yet.")
     if x_mia_ai_consent != "v1":
         raise HTTPException(400, "Please confirm AI photo sharing before generating.")
@@ -558,6 +558,7 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test, pr
     request_id = str(__import__("uuid").uuid4())
     reserved = False
     success = False
+    deletion_guard_attempted = False
     prompt = (
         "Edit this uploaded photograph into a photorealistic home-design concept. "
         "Preserve camera perspective, original room/building geometry, windows, doors, "
@@ -580,6 +581,14 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test, pr
             f"Optional budget context: {budget}. Customer instructions: {request}"
         )
     try:
+        if deletion_processing_days() is not None:
+            # Mark the attempt before the RPC so an ambiguous network failure is cleaned up.
+            deletion_guard_attempted = True
+            started = await credit_rpc("mia_begin_makeover_for_deletion_guard", {
+                "p_user_id": customer["user_id"], "p_request_id": request_id
+            })
+            if started is not True:
+                raise HTTPException(403, "Your account deletion is pending. New makeovers are unavailable.")
         if mobile_test:
             slot = await credit_rpc("mia_claim_mobile_test_slot", {"p_user_id":customer["user_id"]})
             if slot is not True:
@@ -667,6 +676,15 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test, pr
                         logger.error("Credit refund not confirmed request_id=%s", request_id)
                 except Exception:
                     logger.exception("Credit refund failed request_id=%s", request_id)
+            if deletion_guard_attempted:
+                try:
+                    ended = await credit_rpc("mia_end_makeover_for_deletion_guard", {
+                        "p_user_id": customer["user_id"], "p_request_id": request_id
+                    })
+                    if ended is not True:
+                        logger.error("Deletion guard cleanup not confirmed request_id=%s", request_id)
+                except Exception:
+                    logger.exception("Deletion guard cleanup failed request_id=%s", request_id)
             await release_generation("makeover")
 
         cleanup_task = asyncio.create_task(cleanup())
