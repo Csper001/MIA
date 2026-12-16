@@ -1,5 +1,7 @@
 -- REVIEW ONLY. Not applied to production. Run against staging first.
 begin;
+alter table public.mia_credit_accounts drop constraint mia_credit_accounts_free_credits_check;
+alter table public.mia_credit_accounts add constraint mia_credit_accounts_free_credits_check check (free_credits between 0 and 3);
 alter table public.mia_credit_accounts alter column free_credits set default 3;
 -- Existing balances remain unchanged.
 create table public.mia_durable_attempt_daily (
