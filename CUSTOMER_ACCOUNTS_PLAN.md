@@ -2,8 +2,8 @@
 
 ## Approved product experience
 - Passwordless email signup with verified magic link.
-- Exactly one free makeover for each new verified customer, subject to anti-abuse controls and a global free-trial spend cap.
-- One-time $5 sandbox purchase adds three makeover credits after verified Stripe payment.
+- Three free makeovers for each new verified customer, subject to anti-abuse controls and a global free-trial spend cap.
+- Provisional $5 package adds three makeover credits after verified payment; keep live payments disabled. Native iOS purchases require a separately reviewed Apple sandbox implementation.
 - Credits persist across devices.
 
 ## Security and architecture requirements
@@ -18,7 +18,7 @@
 
 ## Launch verification
 1. Verify signup and magic link on mobile.
-2. Confirm exactly one free rendering per new account, including simultaneous requests.
+2. Confirm exactly three free renderings per new verified account, including simultaneous requests; reject the fourth without calling the image provider. Verify failed attempts restore credits without bypassing global attempt caps.
 3. Verify checkout cancellation grants no credits.
 4. Verify one successful sandbox payment grants exactly three credits, including repeated webhook deliveries.
 5. Confirm credits persist across sessions/devices and zero balance blocks generation.
