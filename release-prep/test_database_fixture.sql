@@ -7,7 +7,7 @@ create schema auth;
 create table auth.users(id uuid primary key);
 create table public.mia_credit_accounts(
  user_id uuid primary key references auth.users(id) on delete cascade,
- free_credits integer not null default 1 check(free_credits>=0),
+ free_credits integer not null default 1 constraint mia_credit_accounts_free_credits_check check(free_credits between 0 and 1),
  paid_credits integer not null default 0 check(paid_credits>=0)
 );
 create table public.mia_generation_requests(
