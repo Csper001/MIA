@@ -109,6 +109,22 @@ async def reserve_generation(kind: str):
         _inflight[kind] += 1
 
 
+def durable_limits_enabled():
+    return os.getenv("MIA_DURABLE_LIMITS_ENABLED") == "true"
+
+async def claim_durable_attempt(kind: str):
+    if not durable_limits_enabled():
+        return
+    # Explicit caps required; missing or invalid settings fail closed.
+    prefix = "MIA_" + kind.upper()
+    daily = _positive_limit(prefix + "_DURABLE_DAILY_LIMIT", 0)
+    monthly = _positive_limit(prefix + "_DURABLE_MONTHLY_LIMIT", 0)
+    allowed = await credit_rpc("mia_claim_durable_attempt", {
+        "p_kind": kind, "p_daily_limit": daily, "p_monthly_limit": monthly
+    })
+    if allowed is not True:
+        raise HTTPException(429, "Mia's generation capacity is reached. Please try again later.")
+
 async def release_generation(kind: str):
     async with _usage_lock:
         _inflight[kind] = max(0, _inflight[kind] - 1)
@@ -292,6 +308,56 @@ async def storage_request(method: str, path: str, *, content: bytes | None = Non
     return response
 
 
+def deletion_processing_days():
+    if os.getenv("MIA_ACCOUNT_DELETION_ENABLED") != "true":
+        return None
+    try:
+        days = int(os.getenv("MIA_DELETION_MAX_DAYS", "0"))
+    except ValueError:
+        return None
+    return days if 1 <= days <= 30 else None
+
+
+async def pending_deletion(customer):
+    url, key = credit_config()
+    try:
+        async with httpx.AsyncClient(timeout=12) as http:
+            response = await http.get(url + "/rest/v1/mia_account_deletion_requests",
+                params={"user_id": "eq." + customer["user_id"], "select": "requested_at", "limit": "1"},
+                headers={"apikey": key, "Authorization": "Bearer " + key})
+    except httpx.HTTPError as exc:
+        raise HTTPException(503, "Account deletion status unavailable.") from exc
+    if response.status_code != 200:
+        raise HTTPException(503, "Account deletion status unavailable.")
+    rows = response.json()
+    return rows[0]["requested_at"] if rows else None
+
+
+@app.get("/api/account/deletion")
+async def account_deletion_status(authorization: str | None = Header(default=None)):
+    days = deletion_processing_days()
+    if days is None:
+        raise HTTPException(503, "Account deletion is not enabled yet.")
+    customer = await verified_customer(authorization)
+    return {"requested_at": await pending_deletion(customer), "processing_days": days}
+
+
+@app.post("/api/account/deletion")
+async def request_account_deletion(authorization: str | None = Header(default=None),
+                                   x_mia_delete_confirmation: str | None = Header(default=None)):
+    # Keep disabled until the end-to-end deletion processor and notice are ready.
+    days = deletion_processing_days()
+    if days is None:
+        raise HTTPException(503, "Account deletion is not enabled yet.")
+    customer = await verified_customer(authorization)
+    if x_mia_delete_confirmation != "delete-account":
+        raise HTTPException(400, "Confirm account deletion first.")
+    requested = await credit_rpc("mia_request_account_deletion", {"p_user_id": customer["user_id"]})
+    if not isinstance(requested, str) or not requested:
+        raise HTTPException(503, "Unable to confirm deletion request.")
+    return {"requested_at": requested, "processing_days": days}
+
+
 @app.get("/api/makeovers")
 async def saved_makeovers(authorization: str | None = Header(default=None)):
     customer = await verified_customer(authorization)
@@ -440,7 +506,8 @@ async def advice(photo: UploadFile = File(...), request: str = Form("How can I i
     await reserve_generation("advice")
     encoded = base64.b64encode(buf.getvalue()).decode("ascii")
     try:
-        result = await client().responses.create(
+        await claim_durable_attempt("advice")
+        result = await client().with_options(max_retries=0).responses.create(
             model=os.getenv("OPENAI_TEXT_MODEL", "gpt-4.1-mini"),
             instructions=PERSONA,
             input=[{"role": "user", "content": [
@@ -468,16 +535,30 @@ async def mobile_test_makeover(photo: UploadFile = File(...), request: str = For
     return await run_makeover(photo, request, budget, authorization, mobile_test=True)
 
 
-async def run_makeover(photo, request, budget, authorization, *, mobile_test):
+@app.post("/api/mobile/makeover")
+async def mobile_customer_makeover(photo: UploadFile = File(...), request: str = Form(...),
+                                  budget: str = Form("Not specified"), authorization: str | None = Header(default=None),
+                                  x_mia_ai_consent: str | None = Header(default=None)):
+    if os.getenv("MIA_PUBLIC_MOBILE_ENABLED") != "true" or not durable_limits_enabled() or deletion_processing_days() is None:
+        raise HTTPException(503, "Customer generation is not available yet.")
+    if x_mia_ai_consent != "v1":
+        raise HTTPException(400, "Please confirm AI photo sharing before generating.")
+    return await run_makeover(photo, request, budget, authorization, mobile_test=False, precise_edit=True)
+
+
+async def run_makeover(photo, request, budget, authorization, *, mobile_test, precise_edit=False):
     if not request.strip() or len(request) > 1500 or len(budget) > 100:
         raise HTTPException(400, "Enter a makeover request (up to 1,500 characters).")
     customer = await verified_customer(authorization)
+    if deletion_processing_days() is not None and await pending_deletion(customer):
+        raise HTTPException(403, "Your account deletion is pending. New makeovers are unavailable.")
     credit_config()  # Fail closed before starting an expensive request.
     buf = await normalized_image(photo)
     await reserve_generation("makeover")
     request_id = str(__import__("uuid").uuid4())
     reserved = False
     success = False
+    deletion_guard_attempted = False
     prompt = (
         "Edit this uploaded photograph into a photorealistic home-design concept. "
         "Preserve camera perspective, original room/building geometry, windows, doors, "
@@ -486,7 +567,7 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test):
         "This is a visual concept, not a construction drawing or guarantee of feasibility. "
         f"Customer budget: {budget}. Requested change: {request}"
     )
-    if mobile_test:
+    if mobile_test or precise_edit:
         prompt = (
             "Perform a precise photographic edit, NOT a general redesign. "
             "The uploaded photograph is the source of truth. Make only the changes explicitly requested. "
@@ -500,6 +581,14 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test):
             f"Optional budget context: {budget}. Customer instructions: {request}"
         )
     try:
+        if deletion_processing_days() is not None:
+            # Mark the attempt before the RPC so an ambiguous network failure is cleaned up.
+            deletion_guard_attempted = True
+            started = await credit_rpc("mia_begin_makeover_for_deletion_guard", {
+                "p_user_id": customer["user_id"], "p_request_id": request_id
+            })
+            if started is not True:
+                raise HTTPException(403, "Your account deletion is pending. New makeovers are unavailable.")
         if mobile_test:
             slot = await credit_rpc("mia_claim_mobile_test_slot", {"p_user_id":customer["user_id"]})
             if slot is not True:
@@ -507,13 +596,12 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test):
         else:
             kind = await credit_rpc("mia_reserve_credit", {"p_user_id":customer["user_id"],"p_request_id":request_id})
             if kind == "insufficient":
-                raise HTTPException(402,"No makeover credits remaining. Buy three more credits to continue.")
+                raise HTTPException(402,"You have used your available makeovers.")
             if kind not in ("free","paid"):
                 raise HTTPException(503,"Could not reserve a makeover credit.")
             reserved = True
-        image_client = client()
-        if mobile_test:
-            image_client = image_client.with_options(max_retries=0)
+        await claim_durable_attempt("makeover")
+        image_client = client().with_options(max_retries=0)
         result = await image_client.images.edit(
             model=os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-1.5"),
             image=("room.png", buf, "image/png"),
@@ -588,6 +676,15 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test):
                         logger.error("Credit refund not confirmed request_id=%s", request_id)
                 except Exception:
                     logger.exception("Credit refund failed request_id=%s", request_id)
+            if deletion_guard_attempted:
+                try:
+                    ended = await credit_rpc("mia_end_makeover_for_deletion_guard", {
+                        "p_user_id": customer["user_id"], "p_request_id": request_id
+                    })
+                    if ended is not True:
+                        logger.error("Deletion guard cleanup not confirmed request_id=%s", request_id)
+                except Exception:
+                    logger.exception("Deletion guard cleanup failed request_id=%s", request_id)
             await release_generation("makeover")
 
         cleanup_task = asyncio.create_task(cleanup())
