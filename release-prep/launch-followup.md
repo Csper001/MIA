@@ -31,3 +31,12 @@ Published offers, not live account-specific checkout quotes:
 ## Implementation status
 - Mobile scope picker and consent flow implemented behind opt-in flag; App Store listing draft in app-store-creative-listing-draft.md.
 - Backend feature changes isolated in draft PR #12; existing public generation, payment and deletion gates remain unchanged. Backend and app flags must be coordinated only after release readiness, actual device testing and content/privacy review.
+
+## Private creative TestFlight path and cost measurement
+
+- The dedicated EAS profile `creative-testflight` has public accounts and account deletion disabled; existing `testflight` and `production` profiles remain unchanged. It has an independent update channel.
+- Before building: verify and deploy the staged backend with public mobile and paid purchases disabled; enable only the private beta scope flag for existing verified testers after reviewing the five-attempt allowance and durable daily/monthly limits. Keep the account-deletion launch work separate. Do not publish broader features until private device testing and policy review pass.
+- Before any paid API work: verify the configured image model and establish the approved maximum spend. New creative requests use the existing tester slot; a refused/failed beta request can consume an attempt. Public reserved credits are refunded on safety rejection or upstream failure.
+- Exercise home, portrait/full-body and creative modes on permissioned non-sensitive example photos with one attempt per mode; capture only the model, dimensions and usage counters from server logs. Validate consent refusal and invalid scopes with mocked requests. No actual image or text needs to be kept in cost logs.
+- Check the moderation endpoint model remains supported; the text-only screen uses OpenAI's free moderation API, with failures preventing an image call. Verify provider image safeguards, age and reporting rules before public release. This does not establish complete compliance.
+- After model costs are measured, compare small consumable packs with applicable Apple proceeds, storage, failed generation overhead and trial conversion. No paid purchases or pricing are live.
