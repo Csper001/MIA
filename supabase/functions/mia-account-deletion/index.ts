@@ -12,15 +12,24 @@ async function secureEqual(a:string,b:string){
 const reply=(status:number,body:object)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
 Deno.serve(async req=>{
  if(req.method!=='POST')return reply(405,{error:'method_not_allowed'});
- const secret=Deno.env.get('MIA_DELETION_CRON_SECRET')||'';
- if(secret.length<32||!await secureEqual(req.headers.get('x-mia-worker-secret')||'',secret))return reply(401,{error:'unauthorized'});
- if(Deno.env.get('MIA_DELETION_WORKER_ENABLED')!=='true')return reply(503,{error:'disabled'});
- const url=Deno.env.get('SUPABASE_URL'), mail=Deno.env.get('RESEND_API_KEY');
+ // The actual high-entropy credential remains in Vault. DB control is disabled by default.
+ const supplied=req.headers.get('x-mia-worker-secret')||'';
+ if(!/^[a-f0-9]{64}$/.test(supplied))return reply(401,{error:'unauthorized'});
+ const url=Deno.env.get('SUPABASE_URL');
  let key:string|undefined;
  try{key=JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS')||'{}')['default'];}catch{return reply(503,{error:'configuration_incomplete'});}
  key=key||Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
- if(!url||!key||!mail)return reply(503,{error:'configuration_incomplete'});
+ if(!url||!key)return reply(503,{error:'configuration_incomplete'});
  const db=createClient(url,key,{auth:{autoRefreshToken:false,persistSession:false}});
+ try{
+  const {data,error}=await db.from('mia_deletion_worker_control').select('token_sha256,enabled').eq('singleton',true).maybeSingle();
+  if(error||!data)return reply(503,{error:'configuration_incomplete'});
+  const actual=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(supplied)))).map(x=>x.toString(16).padStart(2,'0')).join('');
+  if(!await secureEqual(actual,data.token_sha256))return reply(401,{error:'unauthorized'});
+  if(data.enabled!==true||Deno.env.get('MIA_DELETION_WORKER_ENABLED')==='false')return reply(503,{error:'disabled'});
+ }catch{return reply(503,{error:'configuration_incomplete'});}
+ const mail=Deno.env.get('RESEND_API_KEY');
+ if(!mail)return reply(503,{error:'configuration_incomplete'});
  const rpc=async(name:string,args?:Record<string,unknown>)=>{
    const {data,error}=await db.rpc(name,args);
    if(error)throw Error('rpc_failed');return data;
