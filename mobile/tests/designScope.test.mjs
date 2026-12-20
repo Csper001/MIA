@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {scopes,normalizeScope,requestScope,consentVersion} from '../designScope.js';
+import {scopes,normalizeScope,requestScope,consentVersion,requiresPhotoConsent} from '../designScope.js';
 
 test('Home remains the backwards compatible default',()=>{
  assert.equal(normalizeScope(undefined),'home');
@@ -24,4 +24,11 @@ test('Photo editing modes have appropriate guided options and instructions',()=>
   assert.ok(scope.categories.length&&scope.styles.length);
   assert.ok(scope.guided.length<1000);
  }
+});
+
+test('New beta builds require permission without enabling public accounts',()=>{
+ assert.equal(requiresPhotoConsent(false,false),false);
+ assert.equal(requiresPhotoConsent(false,true),true);
+ assert.equal(requiresPhotoConsent(true,false),true);
+ assert.equal(requiresPhotoConsent(true,true),true);
 });
