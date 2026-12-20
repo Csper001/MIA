@@ -13,7 +13,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Choose a room photo to preview your makeover."
+          "photosPermission": "Choose a photo of your space, yourself, or another subject you have permission to edit."
         }
       ],
       "expo-secure-store"
