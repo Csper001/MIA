@@ -21,7 +21,7 @@ Use only photographs you have the rights and permission to upload and edit. Each
 Privacy and support: https://miahomeai.com/legal
 
 ## Release checklist
-- New scope picker is gated by EXPO_PUBLIC_CREATIVE_PHOTOS_ENABLED and public accounts. Backend requires MIA_CREATIVE_PHOTOS_ENABLED and existing customer gates; both default off.
+- New scope picker is gated by EXPO_PUBLIC_CREATIVE_PHOTOS_ENABLED and native auth/generation. Public backend requires MIA_CREATIVE_PHOTOS_ENABLED and existing customer gates; private beta requires MIA_CREATIVE_BETA_ENABLED, verified tester access, existing five-attempt allowance, and enhanced v2 consent. Both backend feature flags default off. The private creative-testflight build profile keeps public accounts off and has a separate update channel.
 - Coordinate backend/API and mobile version before enabling. Test personal portrait and full-body outfit, creative background and fantasy, home regression, before/after, refinement, gallery, consent revocation, declined sharing, unrecognized scope and unsafe requests. Confirm credits are refunded on technical failures and test cost/latency for portrait and landscape as well as square.
-- Confirm actual model, usage costs, App Store age rating, privacy disclosure, applicable likeness rights and final legal terms. A prompt safeguard is not a complete moderation system; verify provider safety and abuse/reporting workflow.
+- Confirm actual model, usage costs, App Store age rating, privacy disclosure, applicable likeness rights and final legal terms. Text screening and provider image safeguards are not a complete moderation system; verify provider safety and abuse/reporting workflow; never send known or suspected CSAM to general moderation.
 - Update screenshots with original/permissioned home and personal creative examples. Do not advertise disabled functionality.
