@@ -1,6 +1,12 @@
 // Scope catalog shared by the app and offline tests. No network calls.
-export const creativePhotoEnabled = process.env.EXPO_PUBLIC_PUBLIC_ACCOUNTS_ENABLED === 'true' &&
+// Explicit build flag can be used in a private TestFlight build; public access
+// remains an independent flag and the API enforces the tester allowance.
+export const creativePhotoEnabled = process.env.EXPO_PUBLIC_MOBILE_AUTH_ENABLED === 'true' &&
+ process.env.EXPO_PUBLIC_NATIVE_GENERATION_ENABLED === 'true' &&
  process.env.EXPO_PUBLIC_CREATIVE_PHOTOS_ENABLED === 'true';
+export function requiresPhotoConsent(publicMode,creativeEnabled=creativePhotoEnabled){
+ return publicMode || creativeEnabled;
+}
 export const scopes = {
  home:{label:'Home & spaces',categoryLabel:'Your space',categories:['Kitchen','Living room','Bedroom','Bathroom','Exterior','Landscaping'],styles:['Warm modern','Coastal','Traditional','Scandinavian','Farmhouse'],guided:'Redesign this space in the selected style. Update appropriate finishes, furnishings and decor while preserving the architecture and camera viewpoint.',example:'e.g. Add an attached garage on the left, keeping the existing siding.'},
  personal:{label:'Personal style',categoryLabel:'What to style',categories:['Full-body outfit','Portrait & makeup','Hair','Accessories'],styles:['Everyday','Classic','Modern','Formal','Creative'],guided:'Create a tasteful styling preview focusing on the selected category and style. Preserve the person’s identity, natural features, body proportions and all unrequested details.',example:'e.g. Show me with shoulder-length hair and a navy jacket. Keep my face recognizable.'},
