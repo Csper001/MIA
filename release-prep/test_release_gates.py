@@ -134,5 +134,76 @@ class ReleaseGateTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('input_image_tokens=8', captured.output[0])
         self.assertNotIn('PRIVATE IMAGE', captured.output[0])
 
+    async def test_beta_creative_default_off_and_no_public_gate_bypass(self):
+        with patch.dict(os.environ, {}, clear=True), patch.object(mia, 'run_makeover', new_callable=AsyncMock) as generate:
+            with self.assertRaises(HTTPException) as caught:
+                await mia.mobile_test_makeover(None, 'portrait', 'Not specified', 'Bearer fake', 'v2', 'personal')
+            self.assertEqual(caught.exception.status_code, 503)
+            generate.assert_not_awaited()
+
+    async def test_beta_creative_requires_permission_and_preserves_allowance_route(self):
+        with patch.dict(os.environ, {'MIA_CREATIVE_BETA_ENABLED':'true'}, clear=True), patch.object(mia, 'run_makeover', new_callable=AsyncMock) as generate:
+            with self.assertRaises(HTTPException) as caught:
+                await mia.mobile_test_makeover(None, 'portrait', 'Not specified', 'Bearer fake', 'v1', 'personal')
+            self.assertEqual(caught.exception.status_code, 400)
+            generate.assert_not_awaited()
+            await mia.mobile_test_makeover(None, 'portrait', 'Not specified', 'Bearer fake', 'v2', 'personal')
+            generate.assert_awaited_once_with(None, 'portrait', 'Not specified', 'Bearer fake', mobile_test=True, precise_edit=True, scope='personal')
+
+    async def test_private_home_testflight_remains_unchanged(self):
+        with patch.dict(os.environ, {}, clear=True), patch.object(mia, 'run_makeover', new_callable=AsyncMock) as generate:
+            await mia.mobile_test_makeover(None, 'kitchen', 'Not specified', 'Bearer fake')
+            generate.assert_awaited_once_with(None, 'kitchen', 'Not specified', 'Bearer fake', mobile_test=True)
+
+    async def test_moderation_accepts_valid_text_only(self):
+        from types import SimpleNamespace
+        create = AsyncMock(return_value=SimpleNamespace(results=[SimpleNamespace(flagged=False)]))
+        await mia.moderate_edit_instructions(SimpleNamespace(moderations=SimpleNamespace(create=create)), 'navy suit')
+        create.assert_awaited_once_with(model='omni-moderation-latest', input='navy suit')
+
+    async def test_moderation_blocks_flagged_and_fails_closed(self):
+        from types import SimpleNamespace
+        for response, code in [(SimpleNamespace(results=[SimpleNamespace(flagged=True)]),422),
+                               (SimpleNamespace(results=[]),503),
+                               (SimpleNamespace(results=[SimpleNamespace(flagged='false')]),503)]:
+            create = AsyncMock(return_value=response)
+            with self.assertRaises(HTTPException) as caught:
+                await mia.moderate_edit_instructions(SimpleNamespace(moderations=SimpleNamespace(create=create)), 'synthetic test')
+            self.assertEqual(caught.exception.status_code, code)
+        create = AsyncMock(side_effect=RuntimeError('private upstream content'))
+        with self.assertRaises(HTTPException) as caught:
+            await mia.moderate_edit_instructions(SimpleNamespace(moderations=SimpleNamespace(create=create)), 'synthetic test')
+        self.assertEqual(caught.exception.status_code, 503)
+        self.assertNotIn('private upstream content', caught.exception.detail)
+
+    async def test_beta_nonallowlisted_account_never_reaches_moderation_or_images(self):
+        from io import BytesIO
+        from PIL import Image
+        buf = BytesIO()
+        Image.new('RGB',(20,30)).save(buf,format='PNG')
+        buf.seek(0)
+        with patch.dict(os.environ, {}, clear=True), patch.object(mia,'verified_customer',new_callable=AsyncMock,return_value={'user_id':'synthetic'}), patch.object(mia,'credit_config',return_value=('https://example.invalid','test')), patch.object(mia,'normalized_image',new_callable=AsyncMock,return_value=buf), patch.object(mia,'reserve_generation',new_callable=AsyncMock), patch.object(mia,'release_generation',new_callable=AsyncMock), patch.object(mia,'credit_rpc',new_callable=AsyncMock,return_value=False) as rpc, patch.object(mia,'client') as provider:
+            with self.assertRaises(HTTPException) as caught:
+                await mia.run_makeover(None, 'portrait', 'Not specified', 'Bearer fake', mobile_test=True, precise_edit=True, scope='personal')
+            self.assertEqual(caught.exception.status_code, 403)
+            rpc.assert_awaited_once_with('mia_claim_mobile_test_slot', {'p_user_id':'synthetic'})
+            provider.assert_not_called()
+
+    async def test_public_flagged_request_refunds_reserved_credit_and_skips_image_api(self):
+        from types import SimpleNamespace
+        from io import BytesIO
+        from PIL import Image
+        buf = BytesIO()
+        Image.new('RGB',(20,30)).save(buf,format='PNG'); buf.seek(0)
+        provider = SimpleNamespace(moderations=SimpleNamespace(create=AsyncMock(return_value=SimpleNamespace(results=[SimpleNamespace(flagged=True)]))), images=SimpleNamespace(edit=AsyncMock()))
+        with patch.dict(os.environ, {}, clear=True), patch.object(mia,'verified_customer',new_callable=AsyncMock,return_value={'user_id':'synthetic'}), patch.object(mia,'credit_config',return_value=('https://example.invalid','test')), patch.object(mia,'normalized_image',new_callable=AsyncMock,return_value=buf), patch.object(mia,'reserve_generation',new_callable=AsyncMock), patch.object(mia,'release_generation',new_callable=AsyncMock), patch.object(mia,'claim_durable_attempt',new_callable=AsyncMock), patch.object(mia,'credit_rpc',new_callable=AsyncMock,side_effect=['free',True]) as rpc, patch.object(mia,'client') as client:
+            client.return_value.with_options.return_value=provider
+            with self.assertRaises(HTTPException) as caught:
+                await mia.run_makeover(None, 'synthetic test', 'Not specified', 'Bearer fake', mobile_test=False, precise_edit=True, scope='personal')
+            self.assertEqual(caught.exception.status_code,422)
+            provider.images.edit.assert_not_awaited()
+            self.assertEqual(rpc.await_args_list[-1].args[0],'mia_finish_credit')
+            self.assertFalse(rpc.await_args_list[-1].args[1]['p_success'])
+
 if __name__ == '__main__':
     unittest.main()
