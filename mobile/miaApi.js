@@ -2,6 +2,7 @@
 import {File} from 'expo-file-system';
 import {fetch as expoFetch} from 'expo/fetch';
 import {materializeUpload} from './refinement';
+import {requestScope,consentVersion} from './designScope';
 const BASE='https://miahomeai.com';
 export async function miaGet(path,token){
  if(!token)throw new Error('Sign in first.');
@@ -21,9 +22,10 @@ export function buildMakeoverRequest({category,style,request,budget='Not specifi
  if(!request.trim()||prompt.length>1500||budget.length>100)throw new Error('Design instructions exceed the allowed length.');
  return {request:prompt,budget};
 }
-export async function generateMakeover({asset,token,category,style,request,budget,aiConsent=false}){
+export async function generateMakeover({asset,token,category,style,request,budget,aiConsent=false,scope='home'}){
  if(!generationEnabled)throw new Error('Live AI generation is disabled for private testing.');
  const publicMode=process.env.EXPO_PUBLIC_PUBLIC_ACCOUNTS_ENABLED==='true';
+ const selectedScope=requestScope(scope);
  if(publicMode&&aiConsent!==true)throw new Error('Please confirm AI photo sharing before generating.');
  if(generating)throw new Error('A makeover is already in progress.');
  if(!token||!asset?.uri)throw new Error('Sign in and choose a photo first.');
@@ -41,10 +43,11 @@ export async function generateMakeover({asset,token,category,style,request,budge
   form.append('photo',asset.file,name);
  }else{upload=await materializeUpload(asset);const file=new File(upload.uri);if(!file.exists||file.size<=0||file.size>10*1024*1024)throw new Error('Choose a readable photo under 10 MB.');form.append('photo',file,name);}
  form.append('request',fields.request);form.append('budget',fields.budget);
+ if(selectedScope!=='home')form.append('scope',selectedScope);
  const send=typeof document==='undefined'?expoFetch:fetch;
  // Keep installed beta clients on the existing allowance route.
  const route=publicMode?'/api/mobile/makeover':'/api/mobile-test/makeover';
- const response=await send(BASE+route,{method:'POST',headers:{Authorization:'Bearer '+token,...(publicMode?{'X-Mia-AI-Consent':'v1'}:{})},body:form,redirect:'error'});
+ const response=await send(BASE+route,{method:'POST',headers:{Authorization:'Bearer '+token,...(publicMode?{'X-Mia-AI-Consent':consentVersion(selectedScope)}:{})},body:form,redirect:'error'});
  if(!response.ok){
   const error=await response.json().catch(()=>({}));
   if(response.status===402)throw new Error('You have no makeovers remaining. Your saved gallery is still available.');
