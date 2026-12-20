@@ -1,6 +1,8 @@
 """Mia Home AI — local prototype. Not production hardened."""
 import base64
 import asyncio
+from contextlib import asynccontextmanager
+import re
 from datetime import datetime, timezone
 import secrets
 import io
@@ -19,7 +21,34 @@ from PIL import Image, ImageOps
 
 load_dotenv()
 ROOT = Path(__file__).parent
-app = FastAPI(title="Mia Home AI", docs_url=None, redoc_url=None, openapi_url=None)
+def configured_image_model():
+    return os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2.6-flare")
+
+
+def safe_image_model_label(model):
+    known_prefix = (
+        r"(?:gpt-image-2\.6-(?:flare|sunburst)|gpt-image-2\.5-(?:flare|sunburst)|"
+        r"gpt-image-2|gpt-image-1\.5|gpt-image-1|gpt-image-1-mini)"
+    )
+    return model if isinstance(model, str) and re.fullmatch(known_prefix + r"(?:-\d{4}-\d{2}-\d{2})?", model) else "unrecognized"
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    # Do not expose model/configuration to the public health endpoint.
+    logging.getLogger("uvicorn.error").info(
+        "Mia image config model=%s override=%s public_mobile=%s creative_beta=%s creative_public=%s durable_limits=%s",
+        safe_image_model_label(configured_image_model()),
+        "OPENAI_IMAGE_MODEL" in os.environ,
+        os.getenv("MIA_PUBLIC_MOBILE_ENABLED") == "true",
+        os.getenv("MIA_CREATIVE_BETA_ENABLED") == "true",
+        os.getenv("MIA_CREATIVE_PHOTOS_ENABLED") == "true",
+        os.getenv("MIA_DURABLE_LIMITS_ENABLED") == "true",
+    )
+    yield
+
+
+app = FastAPI(title="Mia Home AI", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 logger = logging.getLogger("mia.credits")
 
 @app.get("/static/8328D9E7-F34F-42CA-B931-F9C9A7C1FEB5.png", include_in_schema=False)
@@ -538,7 +567,7 @@ async def mobile_test_makeover(photo: UploadFile = File(...), request: str = For
     if scope not in ("home", "personal", "creative"):
         raise HTTPException(400, "Choose a valid editing mode.")
     if scope != "home":
-        if os.getenv("MIA_CREATIVE_BETA_ENABLED") != "true":
+        if os.getenv("MIA_CREATIVE_BETA_ENABLED") != "true" or not durable_limits_enabled():
             raise HTTPException(503, "Creative photo testing is not available yet.")
         if x_mia_ai_consent != "v2":
             raise HTTPException(400, "Confirm permission to edit the photo and AI photo sharing.")
@@ -611,7 +640,7 @@ def log_image_usage(result, model, size):
         return value if type(value) is int and value >= 0 else None
     logging.getLogger("uvicorn.error").info(
         "Mia image usage model=%s size=%s input_tokens=%s input_image_tokens=%s input_text_tokens=%s output_tokens=%s",
-        model, size, counter(getattr(usage, "input_tokens", None)),
+        safe_image_model_label(model), size, counter(getattr(usage, "input_tokens", None)),
         counter(getattr(details, "image_tokens", None)), counter(getattr(details, "text_tokens", None)),
         counter(getattr(usage, "output_tokens", None)),
     )
@@ -691,7 +720,7 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test, pr
             # Public mobile and opt-in creative test requests use text moderation.
             # Keep legacy home web/private-test behavior unchanged.
             await moderate_edit_instructions(image_client, request)
-        model = os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2.6-flare")
+        model = configured_image_model()
         result = await image_client.images.edit(
             model=model,
             image=("photo.png", buf, "image/png"),
