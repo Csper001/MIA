@@ -1,24 +1,21 @@
-# Mia automatic deletion service (staged)
- 
-This is a server-only deletion worker for the initial **free-credit-only** mobile release. It is not activated. The approved user experience is an authenticated in-app request, immediate denial of new generations, deletion of account-associated data and a completion email. Normal requests should run automatically; a stuck job or billing/retention hold requires administrator intervention.
+# Mia automatic account deletion — gated release runbook
 
-## Components
-- Existing `release-prep/deletion-queue-review.sql` (verified request and active work guard).
-- `release-prep/deletion-jobs-review.sql` (private leased jobs, durable progress, storage preflight and notification state). Apply both in this order in a test environment first. No scheduled worker, public registration, payment or deletion flags are changed by these files.
-- `supabase/functions/mia-account-deletion/index.ts` and `worker.mjs` (Edge Function, default disabled, POST only with a dedicated high-entropy header secret). Test with `node --test supabase/functions/mia-account-deletion/worker.test.mjs`.
-- Supabase Cron (every 15 minutes, only once live), calling the Edge Function with secret from Vault. No new paid server required; confirm free-tier quotas before enabling.
+## Status (2026-12-20)
+- Production schema and disabled worker deployed. The queue is empty, no schedule exists, and no real account deletion was performed.
+- Free isolated test project created, with a schema-only copy and synthetic accounts. All 31 live acceptance assertions passed: authenticated A/B, active-work hold, pending guard, only A's Auth identity, saved and orphan objects and tracked rows removed, B's data and session preserved, old A access/refresh denied, completed jobs scrubbed, queue idle. Notification adapter was mocked in that isolated test.
+- Existing 15 mock worker tests passed. Additional live worker gate checks passed (missing/incorrect secret 401, valid secret while disabled 503).
+- Production RESEND_API_KEY and Mia sender verified with Resend's synthetic delivered test address: API accepted the message. This is not proof of delivery to a real inbox. The temporary mail and test endpoints were retired (inert, JWT required).
+- Still required: real controlled inbox delivery or verification of Resend delivered event, public/mobile route and device acceptance testing, privacy and retention review, App Store metadata/submission. Do not enable new customer generation or paid features prematurely.
 
-## Required setup and acceptance
-1. Configure `RESEND_API_KEY` in **Edge Functions > Secrets** with a new sending-only Resend key scoped to the verified Mia domain. Existing Supabase Auth SMTP remains separate. Confirm the sender `noreply@miahomeai.com` delivers to a controlled test mailbox and replies go to `support@miahomeai.com`. Never put API keys in code or chat.
-2. Generate a high-entropy random 32-byte-or-longer secret; set it as the Edge secret `MIA_DELETION_CRON_SECRET` and the same value in Supabase Vault as `mia_deletion_cron_secret`. Keep `MIA_DELETION_WORKER_ENABLED` unset or false until ready. The Edge Function intentionally uses its own constant-time shared-secret gate instead of built-in legacy JWT verification. No client should get this secret.
-3. Test with isolated synthetic accounts A and B. Verify an A request blocks every generation path; active/reserved activity delays removal, and B is unaffected. Create actual synthetic Storage files (including an unrecorded orphan), test worker on A and verify only A's files and Auth identity are removed via supported API. Test the old A login token against all protected routes, verify refresh cannot sign in, and verify B identity/data remain. Exercise storage, Auth and mail failures and retries. Confirm actual delivery of completion email. No real customer's data or paid image call should be used. A database rollback test and simulated worker test do **not** replace this test.
-4. Confirm all account-linked tables, provider retention, backups and notification behavior; paid balance or Stripe-purchase records automatically trigger a hold. Apple purchase-record retention will need a separate review before payments. Update privacy policy to reflect actual processing and retention. No external claim of immediate deletion or zero retention.
-5. Install reviewed schema on production, verify server-only execution/RLS via advisors, deploy new code for all generation routes, confirm no old workers are writing, enable and verify the deletion request flag before enabling public mobile generation; only enable the actual worker and schedule after the isolated end-to-end test and privacy review. Proposed maximum processing time is seven days; confirm monitoring can catch failures before that deadline. Public customer generation currently remains gated.
-6. Verify one scheduled run is successful, and the next run reports idle if the queue is empty. Monitor aggregate pending jobs, oldest queue age, last error category, last successful run; notify the operator of any billing hold, missed runs, or requests outstanding over 24 hours. Do not expose UUIDs or email addresses in alerts. Remove completed job evidence on a defined retention schedule (the worker scrubs user ID and email after the mail API accepts the message; delivery/bounce monitoring still needs verification).
+## Components and security
+1. `deletion-queue-review.sql`, then `deletion-jobs-review.sql`, then `deletion-worker-control.sql`. These are staged SQL files; do not reapply if present. The credential is created server-side inside Supabase Vault. Only its SHA-256 digest is stored in the service-role-only control table. No manual Edge secret or cleartext token is required.
+2. The server-only worker requires a dedicated 256-bit secret header, checks its hash with a constant-time comparison and fails closed if the DB control row is absent or disabled. An explicit false Edge environment flag can also stop it. Browser and mobile clients never receive any worker credential.
+3. The worker handles only verified deletion requests, protects active work and billing holds, checks storage ownership and uses supported Storage/Auth APIs. It verifies tracked personal data removal before sending a notification. Retry behavior is durable; API acceptance is not a guarantee of actual delivery.
 
-## Cron activation only after approval and acceptance
-Enable pg_cron and pg_net using the Supabase dashboard. Store the dedicated worker secret in Vault. Run the following in the private SQL editor only after confirming the function is deployed and enabled. The URL is not secret; no credential is written into SQL history. The shared secret is retrieved dynamically. The Edge Function has an additional flag and a separately configured Resend key. Do not set public customer flags simply because the cron exists.
+## Activation — after app and policy acceptance
+Confirm the live backend is using the authenticated request endpoint and generation guard, and no old worker can create images untracked. Ensure the mobile Account screen can request deletion, displays processing days and blocks new generations after requesting deletion. Confirm financial/retention holds and support inbox are actively monitored. Leave public generation disabled until the separate release gate is accepted.
 
+The cron extensions are installed in production. With an empty queue and a reviewed activation window, enable the worker control, invoke it with the dedicated secret fetched dynamically from Vault, and verify it reports idle. Then schedule:
 ```sql
 select cron.schedule(
  'mia-account-deletion-every-15m',
@@ -33,10 +30,11 @@ select cron.schedule(
  $cron$
 );
 ```
+Verify the observed scheduled response and idle queue. Emergency stop: `update public.mia_deletion_worker_control set enabled=false where singleton;` and unschedule the named job. Leave all outstanding jobs and active guards intact. Never delete pending records to force progress.
 
-Emergency stop: unset `MIA_DELETION_WORKER_ENABLED` immediately and unschedule the cron job. Leave pending requests and active guard rows intact. Do not clear or discard jobs to force deletion. Work is bounded; no request body can choose a target account. The only deletion targets are verified request rows, with per-job leases and ownership validation. An ambiguous Auth deletion is recovered only from a persisted ready state and a confirmed missing Auth identity plus empty data. Resend's idempotency key reduces duplicate messages on retries; beyond its 24-hour deduplication window a rare duplicate completion email remains possible. A successful API acceptance is not proof an inbox received the email.
+Monitor pending count, oldest request age, last successful run and error category daily. Alert operator on billing holds, missed runs, or requests older than 24 hours. Don't expose user IDs or emails in alerts. Retain completion evidence only for a defined period. Do not promise instant deletion, zero retention, or a delivery guarantee.
 
-## Tests performed for this draft
-- 15 Node mock tests, including other-account isolation, active and billing holds, invalid request/identity, storage/identity failures and durable notification retry.
-- Synthetic database transaction tests with both schemas temporarily created inside a rollback scope: no unrequested queue claims, concurrent claims rejected, pending A blocked while B allowed, active and reserved holds, paid-balance hold, invalid lease rejection, early-mail rejection, cascade on synthetic user only, identity/recipient scrubbing. All fixture rows and schema rolled back.
-- Actual API Storage, Auth session behavior, Edge deployment/runtime and Resend email delivery remain to be proven in isolation.
+## Remaining controlled work
+- Exercise actual backend endpoints with synthetic stage identities (including old-token rejection and no paid image calls), and complete the device UI flow.
+- Verify delivery to a controlled inbox, update accurate privacy policy and App Store privacy disclosures, ensure support can handle exceptions. Payments remain disabled.
+- Keep the production worker and public flags off until the acceptance criteria are met.
