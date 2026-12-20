@@ -142,7 +142,7 @@ class ReleaseGateTests(unittest.IsolatedAsyncioTestCase):
             generate.assert_not_awaited()
 
     async def test_beta_creative_requires_permission_and_preserves_allowance_route(self):
-        with patch.dict(os.environ, {'MIA_CREATIVE_BETA_ENABLED':'true'}, clear=True), patch.object(mia, 'run_makeover', new_callable=AsyncMock) as generate:
+        with patch.dict(os.environ, {'MIA_CREATIVE_BETA_ENABLED':'true','MIA_DURABLE_LIMITS_ENABLED':'true'}, clear=True), patch.object(mia, 'run_makeover', new_callable=AsyncMock) as generate:
             with self.assertRaises(HTTPException) as caught:
                 await mia.mobile_test_makeover(None, 'portrait', 'Not specified', 'Bearer fake', 'v1', 'personal')
             self.assertEqual(caught.exception.status_code, 400)
@@ -204,6 +204,22 @@ class ReleaseGateTests(unittest.IsolatedAsyncioTestCase):
             provider.images.edit.assert_not_awaited()
             self.assertEqual(rpc.await_args_list[-1].args[0],'mia_finish_credit')
             self.assertFalse(rpc.await_args_list[-1].args[1]['p_success'])
+
+    async def test_creative_beta_requires_durable_limit_flag(self):
+        with patch.dict(os.environ, {'MIA_CREATIVE_BETA_ENABLED':'true'}, clear=True), patch.object(mia,'run_makeover',new_callable=AsyncMock) as generate:
+            with self.assertRaises(HTTPException) as caught:
+                await mia.mobile_test_makeover(None,'portrait','Not specified','Bearer fake','v2','personal')
+            self.assertEqual(caught.exception.status_code,503)
+            generate.assert_not_awaited()
+
+    def test_safe_model_label_does_not_expose_arbitrary_config_values(self):
+        self.assertEqual(mia.safe_image_model_label('gpt-image-2.6-flare'),'gpt-image-2.6-flare')
+        self.assertEqual(mia.safe_image_model_label('gpt-image-1.5-2025-12-16'),'gpt-image-1.5-2025-12-16')
+        self.assertEqual(mia.safe_image_model_label('secret-test-value'),'unrecognized')
+        with patch.dict(os.environ,{},clear=True):
+            self.assertEqual(mia.configured_image_model(),'gpt-image-2.6-flare')
+        with patch.dict(os.environ,{'OPENAI_IMAGE_MODEL':'gpt-image-2.6-sunburst'},clear=True):
+            self.assertEqual(mia.configured_image_model(),'gpt-image-2.6-sunburst')
 
 if __name__ == '__main__':
     unittest.main()
