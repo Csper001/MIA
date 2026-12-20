@@ -532,7 +532,18 @@ async def makeover(photo: UploadFile = File(...), request: str = Form(...),
 
 @app.post(MOBILE_TEST_PATH)
 async def mobile_test_makeover(photo: UploadFile = File(...), request: str = Form(...),
-                               budget: str = Form("Not specified"), authorization: str | None = Header(default=None)):
+                               budget: str = Form("Not specified"), authorization: str | None = Header(default=None),
+                               x_mia_ai_consent: str | None = Header(default=None),
+                               scope: Annotated[str, Form()] = "home"):
+    if scope not in ("home", "personal", "creative"):
+        raise HTTPException(400, "Choose a valid editing mode.")
+    if scope != "home":
+        if os.getenv("MIA_CREATIVE_BETA_ENABLED") != "true":
+            raise HTTPException(503, "Creative photo testing is not available yet.")
+        if x_mia_ai_consent != "v2":
+            raise HTTPException(400, "Confirm permission to edit the photo and AI photo sharing.")
+        # Existing verified tester identity and five-attempt allowance still apply.
+        return await run_makeover(photo, request, budget, authorization, mobile_test=True, precise_edit=True, scope=scope)
     return await run_makeover(photo, request, budget, authorization, mobile_test=True)
 
 
@@ -576,6 +587,22 @@ def creative_edit_prompt(scope, request):
     )
 
 
+async def moderate_edit_instructions(image_client, request):
+    """Free text-only screening, not a guarantee of safety or image classification.
+    Do not log or send uploaded images to the moderation endpoint.
+    """
+    try:
+        response = await image_client.moderations.create(model="omni-moderation-latest", input=request)
+        decisions = getattr(response, "results", None)
+        if not decisions or any(type(getattr(result, "flagged", None)) is not bool for result in decisions):
+            raise ValueError("Missing moderation decision")
+    except Exception:
+        # Avoid leaking user content or upstream response bodies.
+        raise HTTPException(503, "Photo safety screening is temporarily unavailable. Please try again later.") from None
+    if any(result.flagged for result in decisions):
+        raise HTTPException(422, "This edit cannot be completed under Mia's safety rules. Try a different creative request.")
+
+
 def log_image_usage(result, model, size):
     # Only allowlisted usage counters. No prompts, source images, identities or secrets.
     usage = getattr(result, "usage", None)
@@ -591,7 +618,7 @@ def log_image_usage(result, model, size):
 
 
 async def run_makeover(photo, request, budget, authorization, *, mobile_test, precise_edit=False, scope="home"):
-    if scope not in ("home", "personal", "creative") or (scope != "home" and (mobile_test or not precise_edit)):
+    if scope not in ("home", "personal", "creative") or (scope != "home" and not precise_edit):
         raise HTTPException(400, "Choose a valid editing mode.")
     if not request.strip() or len(request) > 1500 or len(budget) > 100:
         raise HTTPException(400, "Enter a makeover request (up to 1,500 characters).")
@@ -660,6 +687,10 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test, pr
             reserved = True
         await claim_durable_attempt("makeover")
         image_client = client().with_options(max_retries=0)
+        if precise_edit:
+            # Public mobile and opt-in creative test requests use text moderation.
+            # Keep legacy home web/private-test behavior unchanged.
+            await moderate_edit_instructions(image_client, request)
         model = os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2.6-flare")
         result = await image_client.images.edit(
             model=model,
