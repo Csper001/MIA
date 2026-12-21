@@ -31,13 +31,11 @@ jobs:
       profile: creative-testflight
 
   distribute:
-    name: Distribute to internal TestFlight testers
-    type: testflight
+    name: Upload build for internal TestFlight testing
+    type: submit
     needs: [build_ios]
     environment: preview
     params:
       build_id: ${{ needs.build_ios.outputs.build_id }}
       profile: creative-testflight
-      internal_groups: ['Mia manual beta']
-      submit_beta_review: false
-      changelog: 'Private Mia beta. Check the creative photo experience, consent, account controls and image generation.'
+      groups: ['Mia manual beta']
