@@ -1,0 +1,24 @@
+name: Mia App Store listing access check
+
+"on":
+  push:
+    branches: ['mobile/app-store-prep']
+    paths: ['mobile/.eas/store-access-request.json']
+
+concurrency:
+  group: mia-store-access-check
+  cancel_in_progress: false
+
+jobs:
+  check:
+    name: Read App Store listing using existing Expo credentials
+    environment: preview
+    steps:
+      - uses: eas/checkout
+      - name: Verify project and requested operation
+        run: |
+          node -e 'const a=require("./app.json").expo; const s=require("./eas.json").submit["creative-testflight"]; const r=require("./.eas/store-access-request.json"); if(a.ios.bundleIdentifier!=="com.miahomeai.mobile" || s.ios.ascAppId!=="6845186047" || r.operation!=="read-only") throw Error("Unexpected app or operation")'
+      - name: Check listing access
+        run: |
+          npx --yes eas-cli@28.5.0 metadata:pull --profile creative-testflight --non-interactive
+          node -e 'const c=require("./store.config.json"); const infos=c.apple?.info||{}; console.log("Apple listing retrieved. Locales: "+Object.keys(infos).join(", ")); for(const [locale,info] of Object.entries(infos)) console.log(locale+": "+Object.keys(info).filter(k=>info[k]!=null&&info[k]!=="").join(", "));'
