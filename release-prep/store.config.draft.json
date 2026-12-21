@@ -1,0 +1,27 @@
+{
+  "configVersion": 0,
+  "apple": {
+    "info": {
+      "en-US": {
+        "title": "Mia Home AI",
+        "subtitle": "AI Photo & Home Makeovers",
+        "description": "Meet Mia — My Imagination Assistant.\nImagine it. Make it yours.\n\nRedesign your spaces, explore personal style, and reimagine your photos with AI. Choose a photo, describe your vision, and let Mia create a visual concept.\n\nHOME & SPACES\nExplore fresh ideas for rooms, exteriors, remodels and landscaping.\n\nPERSONAL STYLE\nImagine outfit, hairstyle, makeup, portrait and full-body styling concepts.\n\nCREATIVE PHOTOS\nTransform backgrounds, pets and photos into imaginative scenes.\n\nCompare before and after, refine your creation, and revisit saved makeovers in your private account. Eligible newly verified accounts receive three welcome makeovers. No subscription is required.\n\nUse photos you have permission to upload and edit. Mia asks for permission to share photos and instructions with OpenAI for editing and safety checks. You can manage your permission in Account. Results are AI-created illustrations, not medical, engineering or construction advice.",
+        "keywords": [
+          "photo editor",
+          "room design",
+          "interior",
+          "makeover",
+          "hairstyle",
+          "outfit",
+          "landscape",
+          "creative",
+          "AI"
+        ],
+        "promoText": "Imagine it. Make it yours. Reimagine rooms, personal style and creative photos with Mia — My Imagination Assistant.",
+        "marketingUrl": "https://miahomeai.com",
+        "supportUrl": "https://miahomeai.com/legal#support",
+        "privacyPolicyUrl": "https://miahomeai.com/legal#privacy"
+      }
+    }
+  }
+}
