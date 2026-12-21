@@ -38,3 +38,7 @@ Monitor pending count, oldest request age, last successful run and error categor
 - Exercise actual backend endpoints with synthetic stage identities (including old-token rejection and no paid image calls), and complete the device UI flow.
 - Verify delivery to a controlled inbox, update accurate privacy policy and App Store privacy disclosures, ensure support can handle exceptions. Payments remain disabled.
 - Keep the production worker and public flags off until the acceptance criteria are met.
+
+## December 21 controlled real-address delivery probe
+- Owner authorized a single test message to their own controlled mailbox. A time-limited, fixed-recipient Edge Function authenticated with the existing Vault credential checked that the production deletion-worker switch remained disabled, then sent a clearly labeled test through the production Resend sender. Provider returned HTTP 200 (accepted); recipient inbox delivery still requires owner confirmation. No customer account, deletion job, stored photo or credit was changed. Immediately restored the probe to its prior inert HTTP 410 handler with JWT verification enabled.
+- Do not equate API acceptance with email delivery. Do not enable production deletion, public generation, or a cron schedule until the remaining route/device and policy gates pass.
