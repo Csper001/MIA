@@ -9,8 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     env:
-      ASC_KEY_ID: ${{ secrets.ASC_MARKETING_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_MARKETING_ISSUER_ID }}
+      ASC_IDENTIFIERS: ${{ secrets.ASC_MARKETING_IDENTIFIERS }}
       ASC_PRIVATE_KEY: ${{ secrets.ASC_MARKETING_PRIVATE_KEY }}
     steps:
       - name: Verify only Mia's listing (read-only)
@@ -18,13 +17,16 @@ jobs:
         run: |
           node <<'NODE'
           const crypto = require('node:crypto');
-          const keyId = process.env.ASC_KEY_ID?.trim();
-          const issuer = process.env.ASC_ISSUER_ID?.trim();
-          const key = process.env.ASC_PRIVATE_KEY?.trim();
+          const [keyId, issuer] = (process.env.ASC_IDENTIFIERS || '').trim().split(/\s+/);
+          const supplied = process.env.ASC_PRIVATE_KEY?.trim() || '';
+          // The iPhone shortcut copies the original file as base64, without previewing it.
+          const key = supplied.startsWith('-----BEGIN PRIVATE KEY-----')
+            ? supplied
+            : Buffer.from(supplied.replace(/\s/g, ''), 'base64').toString('utf8');
           const appId = '6845186047';
           const bundleId = 'com.miahomeai.mobile';
-          if (!keyId || !issuer || !key) {
-            console.error('One or more required encrypted repository secrets are missing.');
+          if (!/^[A-Z0-9]{10}$/.test(keyId || '') || !/^[a-f0-9-]{36}$/i.test(issuer || '') || !key.startsWith('-----BEGIN PRIVATE KEY-----')) {
+            console.error('Encrypted repository secrets are missing or incorrectly formatted.');
             process.exit(1);
           }
           function b64(value) {
