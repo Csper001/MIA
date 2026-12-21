@@ -2,5 +2,5 @@
   "operation": "read-only",
   "version": "1.0",
   "appId": "6845186047",
-  "request": "Retry verification with sanitized credential-format diagnostics"
+  "request": "Verify corrected identifier secret and validated private key"
 }
