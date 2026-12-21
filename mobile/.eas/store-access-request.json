@@ -1,0 +1,5 @@
+{
+  "operation": "read-only",
+  "requestedAt": "2026-12-21",
+  "purpose": "Verify existing Expo credentials can retrieve the listing; do not modify App Store Connect."
+}
