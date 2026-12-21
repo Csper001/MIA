@@ -17,18 +17,42 @@ jobs:
         run: |
           node <<'NODE'
           const crypto = require('node:crypto');
-          const [keyId, issuer] = (process.env.ASC_IDENTIFIERS || '').trim().split(/\s+/);
-          const supplied = process.env.ASC_PRIVATE_KEY?.trim() || '';
-          // The iPhone shortcut copies the original file as base64, without previewing it.
-          const key = supplied.startsWith('-----BEGIN PRIVATE KEY-----')
-            ? supplied
-            : Buffer.from(supplied.replace(/\s/g, ''), 'base64').toString('utf8');
+          const identifiers = (process.env.ASC_IDENTIFIERS || '').trim();
+          const keyId = identifiers.match(/\b[A-Z0-9]{10}\b/)?.[0];
+          const issuer = identifiers.match(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i)?.[0];
+          const supplied = (process.env.ASC_PRIVATE_KEY || '').trim().replace(/^\uFEFF/, '').replace(/\\n/g, '\n');
           const appId = '6845186047';
           const bundleId = 'com.miahomeai.mobile';
-          if (!/^[A-Z0-9]{10}$/.test(keyId || '') || !/^[a-f0-9-]{36}$/i.test(issuer || '') || !key.startsWith('-----BEGIN PRIVATE KEY-----')) {
-            console.error('Encrypted repository secrets are missing or incorrectly formatted.');
-            process.exit(1);
+          let key;
+          let bad = false;
+          if (!keyId || !issuer) {
+            console.error('Identifier secret: ' + (!identifiers ? 'missing' : 'incorrect format'));
+            bad = true;
+          } else {
+            console.log('Identifier secret: valid format');
           }
+          if (!supplied) {
+            console.error('Private key secret: missing');
+            bad = true;
+          } else {
+            try {
+              if (supplied.includes('-----BEGIN PRIVATE KEY-----')) {
+                key = crypto.createPrivateKey(supplied);
+              } else {
+                const bytes = Buffer.from(supplied.replace(/\s/g, ''), 'base64');
+                const decoded = bytes.toString('utf8');
+                key = decoded.includes('-----BEGIN PRIVATE KEY-----')
+                  ? crypto.createPrivateKey(decoded)
+                  : crypto.createPrivateKey({key: bytes, format: 'der', type: 'pkcs8'});
+              }
+              if (key.asymmetricKeyType !== 'ec' || key.asymmetricKeyDetails?.namedCurve !== 'prime256v1') throw Error('Invalid key type');
+              console.log('Private key secret: valid Apple-style EC private key');
+            } catch {
+              console.error('Private key secret: ' + (/^[A-Z0-9]{10}$/.test(supplied) ? 'contains a key ID instead of a private key' : 'not a complete valid EC private key'));
+              bad = true;
+            }
+          }
+          if (bad) process.exit(1);
           function b64(value) {
             return Buffer.from(JSON.stringify(value)).toString('base64url');
           }
@@ -38,7 +62,7 @@ jobs:
             const payload = b64({iss: issuer, iat: now, exp: now + 300, aud: 'appstoreconnect-v1'});
             const input = header + '.' + payload;
             const sig = crypto.sign('sha256', Buffer.from(input), {
-              key: crypto.createPrivateKey(key),
+              key,
               dsaEncoding: 'ieee-p1363'
             }).toString('base64url');
             const token = input + '.' + sig;
