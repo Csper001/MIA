@@ -30,7 +30,7 @@ Published offers, not live account-specific checkout quotes:
 
 ## Implementation status
 - Mobile scope picker and consent flow implemented behind opt-in flag; App Store listing draft in app-store-creative-listing-draft.md.
-- Backend feature changes isolated in draft PR #12; existing public generation, payment and deletion gates remain unchanged. Backend and app flags must be coordinated only after release readiness, actual device testing and content/privacy review.
+- Backend PR #12 was merged and the gated backend is live on Render; existing public generation, payment and deletion gates remain unchanged. Backend and app flags must be coordinated only after release readiness, actual device testing and content/privacy review.
 
 ## Private creative TestFlight path and cost measurement
 
@@ -45,4 +45,4 @@ Published offers, not live account-specific checkout quotes:
 - Brand expansion: **Mia — My Imagination Assistant**. Tagline: **Imagine it. Make it yours.** Retain the existing Mia Home AI listing name, bundle identifier, and website for now; trademark/name availability and final store positioning remain subject to review.
 - Replace repeated legal checkboxes with a separate, one-time explicit AI-sharing grant (account/device scope; policy version and timestamp). Retain the brief rights reminder before every generation, accessible privacy/terms links and withdrawal in Account; verify on device before public release. A server-side consent/audit mechanism and legal/privacy review remain public-release considerations.
 - Observed one successful 1024×1024 private image request using `gpt-image-2`: 1452 image input tokens, 164 text input tokens, 781 image output tokens. At published standard rates ($8/$5/$30 per million respective tokens), estimated model cost $0.035866. Not a billing receipt or representative average; no hosting, storage, failed requests or other per-user overhead included. Source: https://developers.openai.com/api/docs/pricing?image-pricing-expanded=true&latest-pricing-expanded=true&site_locale=en . Measure other modes and dimensions, and test replacement for deprecated model before pricing or wider release.
-- App Store display name, native dependencies, public generation flags and purchases remain unchanged. Set local iOS build number to 3 (the latest verified TestFlight build); the existing private profile auto-increments it to 4 for the next new build. Do not re-run the same commit if Apple already has build 4; sync remote version management when authenticated in Expo.
+- App Store display name, native dependencies, public generation flags and purchases remain unchanged. Build 4 is now owner-tested and released to private beta. Verify the next build number before generating the first native build with the new icon. See app-store-release-packet.md for the release gates and current branding.

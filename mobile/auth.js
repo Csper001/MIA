@@ -2,6 +2,7 @@ import 'react-native-url-polyfill/auto';
 import {createClient} from '@supabase/supabase-js';
 import * as SecureStore from 'expo-secure-store';
 import {miaGet} from './miaApi';
+import {signupTermsMetadata} from './signupTerms.mjs';
 export const callback='com.miahomeai.mobile://login-callback';
 const key=process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || "sb_publishable_-GZ2KEdYbUEVPCDGE8bItg_TAKh_JNB";
 export const mobileAuthEnabled=process.env.EXPO_PUBLIC_MOBILE_AUTH_ENABLED==='true';
@@ -25,10 +26,11 @@ export async function finishLink(url){
 
 // Release gate: keep off until backend spend controls and email verification are tested.
 export const publicAccountsEnabled=process.env.EXPO_PUBLIC_PUBLIC_ACCOUNTS_ENABLED==='true';
-export async function registerAccount(email,password){
+export async function registerAccount(email,password,acceptedTerms){
  if(!authClient||!mobileAuthEnabled||!publicAccountsEnabled)throw new Error('Registration is not available yet.');
  if(password.length<12)throw new Error('Choose a password with at least 12 characters.');
- const {data,error}=await authClient.auth.signUp({email:email.trim(),password,options:{emailRedirectTo:callback}});
+ const terms=signupTermsMetadata(acceptedTerms);
+ const {data,error}=await authClient.auth.signUp({email:email.trim(),password,options:{emailRedirectTo:callback,data:terms}});
  if(error)throw new Error('Unable to register. Check your details or use an email sign-in link.');
  if(data.session&&!data.user?.email_confirmed_at){await authClient.auth.signOut({scope:'local'});}
 }

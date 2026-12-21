@@ -3,7 +3,7 @@
 Do not submit this description or screenshots until the creative modes are actually enabled and proven in the submitted binary.
 
 **Name:** Mia Home AI
-**Subtitle:** Home & Creative Photo Edits
+**Subtitle:** AI Photo & Home Makeovers
 
 Meet Mia — My Imagination Assistant.
 Imagine it. Make it yours.
@@ -17,7 +17,7 @@ Upload a photo, describe your vision, and let Mia create a visual concept.
 - Creative photos: Imagine different backgrounds, artistic portraits, fantasy scenes and pet photo transformations.
 - Compare before and after, refine your creation, and revisit saved makeovers in your private account.
 
-Eligible verified accounts receive three welcome makeovers when enabled. No subscription or paid purchase is required in the free-only launch. Do not describe paid packs as available until Apple IAP is implemented and approved.
+Eligible newly verified accounts receive three welcome makeovers at launch. No subscription or paid purchase is required in the free-only launch. Do not describe paid packs as available until Apple IAP is implemented and approved.
 
 Use only photographs you have the rights and permission to upload and edit. Before the first edit, explicitly allow Mia to send selected photos and editing instructions to OpenAI for AI editing and safety checks. You can review privacy information and withdraw this permission in Account. You must still have permission to share and edit each individual photo. AI results are creative illustrations, not construction plans, medical advice, or guarantees of real-world appearance.
 
