@@ -30,6 +30,7 @@
     },
     "updates": {
       "url": "https://u.expo.dev/49bc588f-d1f2-4abb-8d9f-955429909369"
-    }
+    },
+    "icon": "./assets/app-icon.png"
   }
 }
