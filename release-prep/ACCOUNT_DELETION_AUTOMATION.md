@@ -1,11 +1,11 @@
 # Mia automatic account deletion — gated release runbook
 
-## Status (2026-12-20)
+## Status (2026-12-21)
 - Production schema and disabled worker deployed. The queue is empty, no schedule exists, and no real account deletion was performed.
 - Free isolated test project created, with a schema-only copy and synthetic accounts. All 31 live acceptance assertions passed: authenticated A/B, active-work hold, pending guard, only A's Auth identity, saved and orphan objects and tracked rows removed, B's data and session preserved, old A access/refresh denied, completed jobs scrubbed, queue idle. Notification adapter was mocked in that isolated test.
 - Existing 15 mock worker tests passed. Additional live worker gate checks passed (missing/incorrect secret 401, valid secret while disabled 503).
-- Production RESEND_API_KEY and Mia sender verified with Resend's synthetic delivered test address: API accepted the message. This is not proof of delivery to a real inbox. The temporary mail and test endpoints were retired (inert, JWT required).
-- Still required: real controlled inbox delivery or verification of Resend delivered event, public/mobile route and device acceptance testing, privacy and retention review, App Store metadata/submission. Do not enable new customer generation or paid features prematurely.
+- Production RESEND_API_KEY and Mia sender verified with Resend's synthetic delivered test address: API accepted the message. The owner separately confirmed receipt of the December 21 test in their AOL inbox. The temporary mail and test endpoints were retired (inert, JWT required).
+- Still required: public/mobile route and device acceptance testing, privacy and retention review, App Store metadata/submission. Do not enable new customer generation or paid features prematurely.
 
 ## Components and security
 1. `deletion-queue-review.sql`, then `deletion-jobs-review.sql`, then `deletion-worker-control.sql`. These are staged SQL files; do not reapply if present. The credential is created server-side inside Supabase Vault. Only its SHA-256 digest is stored in the service-role-only control table. No manual Edge secret or cleartext token is required.
@@ -36,9 +36,9 @@ Monitor pending count, oldest request age, last successful run and error categor
 
 ## Remaining controlled work
 - Exercise actual backend endpoints with synthetic stage identities (including old-token rejection and no paid image calls), and complete the device UI flow.
-- Verify delivery to a controlled inbox, update accurate privacy policy and App Store privacy disclosures, ensure support can handle exceptions. Payments remain disabled.
+- Update accurate privacy policy and App Store privacy disclosures, ensure support can handle exceptions. Payments remain disabled.
 - Keep the production worker and public flags off until the acceptance criteria are met.
 
 ## December 21 controlled real-address delivery probe
-- Owner authorized a single test message to their own controlled mailbox. A time-limited, fixed-recipient Edge Function authenticated with the existing Vault credential checked that the production deletion-worker switch remained disabled, then sent a clearly labeled test through the production Resend sender. Provider returned HTTP 200 (accepted); recipient inbox delivery still requires owner confirmation. No customer account, deletion job, stored photo or credit was changed. Immediately restored the probe to its prior inert HTTP 410 handler with JWT verification enabled.
+- Owner authorized a single test message to their own controlled mailbox. A time-limited, fixed-recipient Edge Function authenticated with the existing Vault credential checked that the production deletion-worker switch remained disabled, then sent a clearly labeled test through the production Resend sender. The provider returned HTTP 200 and the owner confirmed receipt on December 21. This verifies delivery through the configured sender. The production deletion workflow remains disabled. No customer account, deletion job, stored photo or credit was changed. Immediately restored the probe to its prior inert HTTP 410 handler with JWT verification enabled.
 - Do not equate API acceptance with email delivery. Do not enable production deletion, public generation, or a cron schedule until the remaining route/device and policy gates pass.
