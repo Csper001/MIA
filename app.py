@@ -218,11 +218,16 @@ async def checkout_status():
     return {"sandbox_enabled": sandbox_ready(), "live_enabled": live_ready()}
 
 @app.post("/api/checkout")
-async def create_checkout(authorization: str | None = Header(default=None)):
+async def create_checkout(authorization: str | None = Header(default=None),
+                          x_mia_checkout_mode: str | None = Header(default=None)):
     customer = await verified_customer(authorization)
     live = live_ready()
     if not live and not sandbox_ready():
         raise HTTPException(503, "Checkout is not enabled.")
+    if x_mia_checkout_mode != ("live" if live else "sandbox"):
+        raise HTTPException(409, "Checkout settings changed. Refresh the page and try again.")
+    if deletion_processing_days() is not None and await pending_deletion(customer):
+        raise HTTPException(403, "Checkout unavailable while account deletion is pending.")
     origin = os.getenv("MIA_PUBLIC_URL", "").rstrip("/")
     try:
         if live:
