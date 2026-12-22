@@ -20,7 +20,7 @@ Use actual app UI, original or permissioned photos and genuinely generated resul
 3. Personal style before/after: “Explore a new look.”
 4. Creative before/after: “Transform your photos.”
 5. Gallery/refinement: “Keep creating.”
-Capture the required iPhone sizes; iPad is currently enabled in the app config, so capture and test iPad as well or explicitly decide on an iPhone-first release before building. Do not use title-art-only images in place of screenshots. Apple's current requirements: https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications and https://developer.apple.com/help/app-review/guideline-reference/2-3-3-screenshots/
+Capture the required iPhone sizes; version 1.0 is now configured for iPhone-first (`supportsTablet: false`); do not advertise a dedicated iPad layout. Do not use title-art-only images in place of screenshots. Apple's current requirements: https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications and https://developer.apple.com/help/app-review/guideline-reference/2-3-3-screenshots/
 
 ## Legal and privacy — launch draft, not a published policy
 The existing live website policy still refers to a website/home-design beta, one free credit and a conditional web $5 credit package. Replace it with accurate website/mobile distinctions. Use the staged backend `release-prep/mobile-privacy-terms-draft.md` as a starting point. Include:
@@ -43,3 +43,9 @@ References: https://developer.apple.com/app-store/review/guidelines/ ; https://d
 
 ## December 22 — verified App Store draft sync
 The Marketing API integration saved and read back the version 1.0 en-US description, keywords, promotional text, marketing URL, support URL, subtitle and privacy policy URL (GitHub Actions run 51090792549). The draft remains in Prepare for Submission. No build is attached, no screenshot sets were returned, and recent uploaded build numbers are 5, 4, 3, 2, 1. The privacy URL being saved does not establish the live policy's accuracy. No Apple review request, public release, billing or customer feature switch was changed. Next: confirm production readiness and platform scope (iPhone/iPad), prepare verified actual-app screenshots, and build/test eligible version 1.0 with the approved icon before selecting it for review.
+
+## December 22 — free-only release progress
+- Release branch `release/ios-1.0`: version 1.0, iPhone-first, public build no longer displays the private BETA badge. Local unit suite passed 23/23 with the release source and existing local icon. Full CI and signed-device validation still required.
+- Apple listing version 1.0 metadata was read back via the store workflow; no attached binary or screenshot sets were verified. Collect real screenshots from the final production-style UI, then attach the tested binary.
+- Owner confirmed the deletion notification test email arrived. Isolated lifecycle tests are not equivalent to an activated production worker or public device test.
+- Connecticut registration is pending account verification. Stripe web checkout remains disabled; no taxes, charges, payment links, or mobile paid offers are enabled. Continue free-only preparation without waiting for Stripe.
