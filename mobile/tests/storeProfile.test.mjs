@@ -17,3 +17,10 @@ test('store profile includes the advertised creative modes and account controls'
  for(const scope of ['home','personal','creative'])assert.equal(catalog.requestScope(scope),scope);
  assert.equal(catalog.requiresPhotoConsent(true),true);
 });
+
+test('first public release is iPhone-first and targets version 1.0',()=>{
+ const {expo}=JSON.parse(readFileSync(new URL('../app.json',import.meta.url)));
+ assert.equal(expo.version,'1.0');
+ assert.equal(expo.ios.supportsTablet,false);
+ assert.equal(expo.ios.bundleIdentifier,'com.miahomeai.mobile');
+});
