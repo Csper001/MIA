@@ -22,10 +22,10 @@ class CheckoutTests(unittest.IsolatedAsyncioTestCase):
         exec(compile(tree, "app.py", "exec"), self.ns)
         self.enterContext(patch.dict(os.environ, dict(STRIPE_SECRET_KEY="sk_live_dummy",
             STRIPE_WEBHOOK_SECRET="whsec_dummy", MIA_STRIPE_LIVE_PRICE_ID="price_dummy",
-            SUPABASE_SECRET_KEY="dummy", MIA_PUBLIC_BETA="false",
+            SUPABASE_SECRET_KEY="dummy", MIA_PUBLIC_BETA="false", MIA_CHECKOUT_TAX_MODE="automatic",
             MIA_PUBLIC_URL="https://miahomeai.com"), clear=True))
         self.session = dict(id="cs_live_dummy", livemode=True, client_reference_id="u",
-            amount_total=500, currency="usd", payment_status="paid", mode="payment",
+            amount_subtotal=500, amount_total=500, currency="usd", payment_status="paid", mode="payment",
             metadata=dict(pack="three_makeovers", environment="live", user_id="u"))
         self.stripe.Webhook.construct_event.return_value = dict(type="checkout.session.completed",
             id="evt_dummy", livemode=True, data=dict(object=self.session))
@@ -51,6 +51,7 @@ class CheckoutTests(unittest.IsolatedAsyncioTestCase):
     async def test_price(self):
         os.environ["MIA_ENABLE_LIVE_CHECKOUT"] = "true"
         price = self.stripe.Price.retrieve.return_value
+        price.tax_behavior = "exclusive"
         price.active = price.livemode = True
         price.type, price.currency, price.unit_amount = "one_time", "usd", 600
         with self.assertRaises(HTTPException):
@@ -64,6 +65,18 @@ class CheckoutTests(unittest.IsolatedAsyncioTestCase):
         await self.ns["stripe_webhook"](self.request)
         self.grant.assert_awaited_once_with("mia_grant_purchase", dict(
             p_user_id="u", p_session_id="cs_live_dummy", p_event_id="evt_dummy"))
+
+    async def test_tax(self):
+        os.environ["MIA_ENABLE_LIVE_CHECKOUT"] = "true"
+        del os.environ["MIA_CHECKOUT_TAX_MODE"]
+        self.assertFalse(self.ns["live_ready"]())
+        self.session.update(total_details={"amount_tax":32}, amount_total=532)
+        await self.ns["stripe_webhook"](self.request)
+        self.grant.assert_awaited_once()
+        self.session["amount_total"] = 533
+        with self.assertRaises(HTTPException):
+            await self.ns["stripe_webhook"](self.request)
+        self.grant.assert_awaited_once()
 
     async def test_invalid(self):
         for k,v in [("livemode",False), ("currency","eur"), ("amount_total",1), ("client_reference_id","other")]:
