@@ -206,6 +206,7 @@ def live_credentials():
 def live_ready():
     return (live_credentials()
             and os.getenv("MIA_ENABLE_LIVE_CHECKOUT") == "true"
+            and os.getenv("MIA_CHECKOUT_TAX_MODE") in ("automatic", "none")
             and os.getenv("MIA_ENABLE_SANDBOX_CHECKOUT") != "true"
             and os.getenv("MIA_PUBLIC_BETA", "").lower() == "false"
             and os.getenv("MIA_PUBLIC_URL", "").rstrip("/") in
@@ -234,6 +235,7 @@ async def create_checkout(authorization: str | None = Header(default=None),
             price = await asyncio.to_thread(stripe.Price.retrieve, checkout_price(True),
                                             api_key=os.environ["STRIPE_SECRET_KEY"])
             if not (price.active and price.livemode and price.type == "one_time"
+                    and price.tax_behavior == "exclusive"
                     and price.currency == "usd" and price.unit_amount == 500):
                 raise ValueError("Incorrect live pack price")
         session = await asyncio.to_thread(
@@ -241,6 +243,7 @@ async def create_checkout(authorization: str | None = Header(default=None),
             api_key=os.environ["STRIPE_SECRET_KEY"],
             mode="payment",
             payment_method_types=["card"],
+            automatic_tax={"enabled": live and os.getenv("MIA_CHECKOUT_TAX_MODE") == "automatic"},
             client_reference_id=customer["user_id"],
             customer_email=customer["email"],
             line_items=[{"price": checkout_price(live), "quantity": 1}],
@@ -276,11 +279,14 @@ async def stripe_webhook(request: Request):
         return {"received": True}
     user_id = session.get("client_reference_id")
     metadata = session.get("metadata") or {}
+    tax = (session.get("total_details") or {}).get("amount_tax", 0)
     if (event.get("livemode") is not live or session.get("livemode") is not live
             or session.get("mode") != "payment"
             or session.get("payment_status") != "paid"
             or session.get("currency") != "usd"
-            or session.get("amount_total") != 500
+            or session.get("amount_subtotal") != 500
+            or type(tax) is not int or tax < 0
+            or session.get("amount_total") != 500 + tax
             or metadata.get("pack") != "three_makeovers"
             or metadata.get("environment") != ("live" if live else "sandbox")
             or not user_id or metadata.get("user_id") != user_id):
