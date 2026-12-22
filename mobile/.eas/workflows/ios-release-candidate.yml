@@ -1,0 +1,28 @@
+name: Mia iOS 1.0 release candidate (build only)
+"on":
+  push:
+    branches: ['release/ios-1.0']
+    paths: ['mobile/.eas/ios-release-build-request.json']
+concurrency:
+  group: mia-ios-1-release-candidate
+  cancel_in_progress: false
+jobs:
+  verify:
+    name: Check iOS 1.0 candidate
+    environment: production
+    steps:
+      - uses: eas/checkout
+      - name: Verify release request and profile
+        run: |
+          node -e 'const assert=require("node:assert/strict"); const a=require("./app.json").expo; const e=require("./eas.json").build.production; const r=require("./.eas/ios-release-build-request.json"); assert.equal(r.target,"build-only"); assert.equal(a.version,"1.0"); assert.equal(a.ios.supportsTablet,false); assert.equal(e.distribution,"store"); assert.equal(e.environment,"production");'
+      - name: Run mobile tests
+        run: npm test
+  build_ios:
+    name: Build signed iOS 1.0 candidate
+    type: build
+    needs: [verify]
+    environment: production
+    params:
+      platform: ios
+      profile: production
+# Intentionally no submission, TestFlight distribution, or release job.
