@@ -190,39 +190,71 @@ def sandbox_ready():
             and os.getenv("MIA_PUBLIC_URL", "").startswith("https://")
             and bool(os.getenv("SUPABASE_SECRET_KEY")))
 
+def checkout_price(live):
+    return os.getenv("MIA_STRIPE_LIVE_PRICE_ID", "") if live else STRIPE_SANDBOX_PRICE_ID
+
+
+def live_credentials():
+    # Continue fulfilling signed purchases when new checkout sessions are paused.
+    return (os.getenv("STRIPE_SECRET_KEY", "").startswith("sk_live_")
+            and os.getenv("STRIPE_WEBHOOK_SECRET", "").startswith("whsec_")
+            and checkout_price(True).startswith("price_")
+            and checkout_price(True) != STRIPE_SANDBOX_PRICE_ID
+            and bool(os.getenv("SUPABASE_SECRET_KEY")))
+
+
+def live_ready():
+    return (live_credentials()
+            and os.getenv("MIA_ENABLE_LIVE_CHECKOUT") == "true"
+            and os.getenv("MIA_ENABLE_SANDBOX_CHECKOUT") != "true"
+            and os.getenv("MIA_PUBLIC_BETA", "").lower() == "false"
+            and os.getenv("MIA_PUBLIC_URL", "").rstrip("/") in
+                ("https://miahomeai.com", "https://www.miahomeai.com")
+            and durable_limits_enabled() and deletion_processing_days() is not None)
+
+
 @app.get("/api/checkout/status")
 async def checkout_status():
-    return {"sandbox_enabled": sandbox_ready(), "live_enabled": False}
+    return {"sandbox_enabled": sandbox_ready(), "live_enabled": live_ready()}
 
 @app.post("/api/checkout")
 async def create_checkout(authorization: str | None = Header(default=None)):
     customer = await verified_customer(authorization)
-    if not sandbox_ready():
-        raise HTTPException(503, "Sandbox checkout is not enabled.")
+    live = live_ready()
+    if not live and not sandbox_ready():
+        raise HTTPException(503, "Checkout is not enabled.")
     origin = os.getenv("MIA_PUBLIC_URL", "").rstrip("/")
     try:
+        if live:
+            price = await asyncio.to_thread(stripe.Price.retrieve, checkout_price(True),
+                                            api_key=os.environ["STRIPE_SECRET_KEY"])
+            if not (price.active and price.livemode and price.type == "one_time"
+                    and price.currency == "usd" and price.unit_amount == 500):
+                raise ValueError("Incorrect live pack price")
         session = await asyncio.to_thread(
             stripe.checkout.Session.create,
             api_key=os.environ["STRIPE_SECRET_KEY"],
             mode="payment",
+            payment_method_types=["card"],
             client_reference_id=customer["user_id"],
             customer_email=customer["email"],
-            line_items=[{"price": STRIPE_SANDBOX_PRICE_ID, "quantity": 1}],
+            line_items=[{"price": checkout_price(live), "quantity": 1}],
             success_url=origin + "/?checkout=success",
             cancel_url=origin + "/?checkout=cancel",
-            metadata={"pack": "three_makeovers", "environment": "sandbox",
+            metadata={"pack": "three_makeovers", "environment": "live" if live else "sandbox",
                       "user_id": customer["user_id"]},
         )
         return {"url": session.url}
     except Exception as exc:
-        raise HTTPException(502, "Unable to start sandbox checkout.") from exc
+        raise HTTPException(502, "Unable to start checkout.") from exc
 
 
 @app.post("/api/stripe/webhook")
 async def stripe_webhook(request: Request):
     # Raw body and signature are required. Browser redirects never grant credits.
-    if not sandbox_ready():
-        raise HTTPException(503, "Sandbox webhook is not enabled.")
+    live = live_credentials()
+    if not live and not sandbox_ready():
+        raise HTTPException(503, "Stripe webhook is not enabled.")
     payload = await request.body()
     if len(payload) > 100_000:
         raise HTTPException(413, "Webhook payload too large.")
@@ -232,18 +264,20 @@ async def stripe_webhook(request: Request):
             payload, signature, os.environ["STRIPE_WEBHOOK_SECRET"])
     except (ValueError, stripe.error.SignatureVerificationError) as exc:
         raise HTTPException(400, "Invalid Stripe webhook.") from exc
-    if event["type"] != "checkout.session.completed":
+    if event["type"] not in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
         return {"received": True}
     session = event["data"]["object"]
+    if session.get("payment_status") == "unpaid":
+        return {"received": True}
     user_id = session.get("client_reference_id")
     metadata = session.get("metadata") or {}
-    if (session.get("livemode") is not False
+    if (event.get("livemode") is not live or session.get("livemode") is not live
             or session.get("mode") != "payment"
             or session.get("payment_status") != "paid"
             or session.get("currency") != "usd"
             or session.get("amount_total") != 500
             or metadata.get("pack") != "three_makeovers"
-            or metadata.get("environment") != "sandbox"
+            or metadata.get("environment") != ("live" if live else "sandbox")
             or not user_id or metadata.get("user_id") != user_id):
         raise HTTPException(400, "Checkout session does not match the credit pack.")
     # Independently retrieve the purchased line item from Stripe.
@@ -255,7 +289,7 @@ async def stripe_webhook(request: Request):
         raise HTTPException(503, "Unable to verify Stripe line items.") from exc
     items = lines.get("data", [])
     if (lines.get("has_more") or len(items) != 1
-            or items[0].get("price", {}).get("id") != STRIPE_SANDBOX_PRICE_ID
+            or items[0].get("price", {}).get("id") != checkout_price(live)
             or items[0].get("quantity") != 1):
         raise HTTPException(400, "Unexpected Stripe purchase.")
     granted = await credit_rpc("mia_grant_purchase", {
