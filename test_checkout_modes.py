@@ -18,7 +18,7 @@ class CheckoutTests(unittest.IsolatedAsyncioTestCase):
         self.ns = dict(os=os, asyncio=asyncio, stripe=self.stripe, Header=MagicMock(),
                        Request=object, HTTPException=HTTPException, credit_rpc=self.grant,
                        durable_limits_enabled=lambda: True, deletion_processing_days=lambda: 7,
-                       verified_customer=AsyncMock(return_value=dict(user_id="u", email="a@example.org")))
+                       pending_deletion=AsyncMock(return_value=False), verified_customer=AsyncMock(return_value=dict(user_id="u", email="a@example.org")))
         exec(compile(tree, "app.py", "exec"), self.ns)
         self.enterContext(patch.dict(os.environ, dict(STRIPE_SECRET_KEY="sk_live_dummy",
             STRIPE_WEBHOOK_SECRET="whsec_dummy", MIA_STRIPE_LIVE_PRICE_ID="price_dummy",
@@ -36,7 +36,16 @@ class CheckoutTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_disabled(self):
         with self.assertRaises(HTTPException):
-            await self.ns["create_checkout"]()
+            await self.ns["create_checkout"](x_mia_checkout_mode="live")
+        self.stripe.checkout.Session.create.assert_not_called()
+
+    async def test_stale_test_page_and_pending_deletion(self):
+        os.environ["MIA_ENABLE_LIVE_CHECKOUT"] = "true"
+        with self.assertRaises(HTTPException):
+            await self.ns["create_checkout"](x_mia_checkout_mode="sandbox")
+        self.ns["pending_deletion"].return_value = True
+        with self.assertRaises(HTTPException):
+            await self.ns["create_checkout"](x_mia_checkout_mode="live")
         self.stripe.checkout.Session.create.assert_not_called()
 
     async def test_price(self):
@@ -45,10 +54,10 @@ class CheckoutTests(unittest.IsolatedAsyncioTestCase):
         price.active = price.livemode = True
         price.type, price.currency, price.unit_amount = "one_time", "usd", 600
         with self.assertRaises(HTTPException):
-            await self.ns["create_checkout"]()
+            await self.ns["create_checkout"](x_mia_checkout_mode="live")
         self.stripe.checkout.Session.create.assert_not_called()
         price.unit_amount = 500
-        await self.ns["create_checkout"]()
+        await self.ns["create_checkout"](x_mia_checkout_mode="live")
         self.stripe.checkout.Session.create.assert_called_once()
 
     async def test_paused_fulfillment(self):
