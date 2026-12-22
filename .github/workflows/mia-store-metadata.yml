@@ -1,0 +1,140 @@
+name: Mia App Store draft metadata
+on:
+  push:
+    branches: [mobile/app-store-prep]
+    paths: [release-prep/store-metadata-request.json]
+permissions: {}
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      ASC_IDENTIFIERS: ${{ secrets.ASC_MARKETING_IDENTIFIERS }}
+      ASC_PRIVATE_KEY: ${{ secrets.ASC_MARKETING_PRIVATE_KEY }}
+    steps:
+      - name: Save only Mia's unreleased US English draft
+        shell: bash
+        run: |
+          node <<'NODE'
+          const crypto = require('node:crypto');
+          const identifiers = (process.env.ASC_IDENTIFIERS || '').trim();
+          const keyId = identifiers.match(/\b[A-Z0-9]{10}\b/)?.[0];
+          const issuer = identifiers.match(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i)?.[0];
+          const supplied = (process.env.ASC_PRIVATE_KEY || '').trim().replace(/^\uFEFF/, '').replace(/\\n/g, '\n');
+          const appId = '6845186047';
+          const bundleId = 'com.miahomeai.mobile';
+          let key;
+          let bad = false;
+          if (!keyId || !issuer) {
+            console.error('Identifier secret: ' + (!identifiers ? 'missing' : 'incorrect format'));
+            bad = true;
+          } else {
+            console.log('Identifier secret: valid format');
+          }
+          if (!supplied) {
+            console.error('Private key secret: missing');
+            bad = true;
+          } else {
+            try {
+              if (supplied.includes('-----BEGIN PRIVATE KEY-----')) {
+                key = crypto.createPrivateKey(supplied);
+              } else {
+                const bytes = Buffer.from(supplied.replace(/\s/g, ''), 'base64');
+                const decoded = bytes.toString('utf8');
+                key = decoded.includes('-----BEGIN PRIVATE KEY-----')
+                  ? crypto.createPrivateKey(decoded)
+                  : crypto.createPrivateKey({key: bytes, format: 'der', type: 'pkcs8'});
+              }
+              if (key.asymmetricKeyType !== 'ec' || key.asymmetricKeyDetails?.namedCurve !== 'prime256v1') throw Error('Invalid key type');
+              console.log('Private key secret: valid Apple-style EC private key');
+            } catch {
+              console.error('Private key secret: ' + (/^[A-Z0-9]{10}$/.test(supplied) ? 'contains a key ID instead of a private key' : 'not a complete valid EC private key'));
+              bad = true;
+            }
+          }
+          if (bad) process.exit(1);
+          function b64(value) {
+            return Buffer.from(JSON.stringify(value)).toString('base64url');
+          }
+          async function main() {
+            const now = Math.floor(Date.now() / 1000);
+            const header = b64({alg: 'ES256', kid: keyId, typ: 'JWT'});
+            const payload = b64({iss: issuer, iat: now, exp: now + 300, aud: 'appstoreconnect-v1'});
+            const input = header + '.' + payload;
+            const sig = crypto.sign('sha256', Buffer.from(input), {
+              key,
+              dsaEncoding: 'ieee-p1363'
+            }).toString('base64url');
+            const token = input + '.' + sig;
+            const versionAttrs = {"description":"Meet Mia — My Imagination Assistant.\nImagine it. Make it yours.\n\nRedesign your spaces, explore personal style, and reimagine your photos with AI. Choose a photo, describe your vision, and let Mia create a visual concept.\n\nHOME & SPACES\nExplore fresh ideas for rooms, exteriors, remodels and landscaping.\n\nPERSONAL STYLE\nImagine outfit, hairstyle, makeup, portrait and full-body styling concepts.\n\nCREATIVE PHOTOS\nTransform backgrounds, pets and photos into imaginative scenes.\n\nCompare before and after, refine your creation, and revisit saved makeovers in your private account. Eligible newly verified accounts receive three welcome makeovers. No subscription is required.\n\nUse photos you have permission to upload and edit. Mia asks for permission to share photos and instructions with OpenAI for editing and safety checks. You can manage your permission in Account. Results are AI-created illustrations, not medical, engineering or construction advice.","keywords":"photo editor,room design,interior,makeover,hairstyle,outfit,landscape,creative,AI","promotionalText":"Imagine it. Make it yours. Reimagine rooms, personal style and creative photos with Mia — My Imagination Assistant.","marketingUrl":"https://miahomeai.com","supportUrl":"https://miahomeai.com/legal#support"};
+            const infoAttrs = {"subtitle":"AI Photo & Home Makeovers","privacyPolicyUrl":"https://miahomeai.com/legal#privacy"};
+            const allowedCollections = new Set(['appStoreVersionLocalizations','appInfoLocalizations']);
+            async function request(path, method='GET', body) {
+              const resp = await fetch('https://api.appstoreconnect.apple.com/v1/' + path, {
+                method, headers: {Authorization:'Bearer '+token, Accept:'application/json', ...(body ? {'Content-Type':'application/json'} : {})},
+                body: body ? JSON.stringify(body) : undefined,
+                signal: AbortSignal.timeout(20000), redirect:'error'
+              });
+              if (!resp.ok) throw Error('Apple API '+method+' '+path.split('/')[0]+' HTTP '+resp.status);
+              return resp.json();
+            }
+            function safe(e) {return /^(Apple API (GET|PATCH) [A-Za-z]+ HTTP \d+|Wrong app identity|Expected one unreleased version 1\.0|Expected editable draft|Expected one en-US version localization|Unexpected metadata resource|Metadata readback mismatch: [A-Za-z]+|Unable to identify editable app info|Unexpected app info localization or name)$/.test(e.message)?e.message:'Metadata update failed safely';}
+            const app = await request('apps/'+appId+'?fields%5Bapps%5D=bundleId,name');
+            if(app.data?.id !== appId || app.data?.attributes?.bundleId !== bundleId) throw Error('Wrong app identity');
+            const versions=(await request('apps/'+appId+'/appStoreVersions?limit=20')).data;
+            const draftVersions=versions.filter(v=>v.attributes?.platform==='IOS' && v.attributes?.versionString==='1.0');
+            const released=versions.some(v=>['READY_FOR_SALE','READY_FOR_DISTRIBUTION'].includes(v.attributes?.appVersionState||v.attributes?.appStoreState));
+            if(draftVersions.length!==1 || released) throw Error('Expected one unreleased version 1.0');
+            const version=draftVersions[0];
+            if((version.attributes.appStoreState||version.attributes.appVersionState)!=='PREPARE_FOR_SUBMISSION')throw Error('Expected editable draft');
+            console.log('Mia version 1.0 draft confirmed');
+            const versionId=encodeURIComponent(version.id);
+            const localizations=(await request('appStoreVersions/'+versionId+'/appStoreVersionLocalizations?limit=50')).data;
+            const matches=localizations.filter(l=>l.attributes?.locale==='en-US');
+            if(matches.length!==1)throw Error('Expected one en-US version localization');
+            const localization=matches[0];
+            async function sync(resource, type, attrs) {
+              if(!allowedCollections.has(type)||resource.type!==type||resource.attributes?.locale!=='en-US')throw Error('Unexpected metadata resource');
+              const path=type+'/'+encodeURIComponent(resource.id);
+              const current=(await request(path)).data;
+              const changes=Object.fromEntries(Object.entries(attrs).filter(([k,val])=>current.attributes?.[k]!==val));
+              if(Object.keys(changes).length) await request(path,'PATCH',{data:{type,id:resource.id,attributes:changes}});
+              const verified=(await request(path)).data;
+              for(const [key,val] of Object.entries(attrs)) {
+                if(verified.attributes?.[key]!==val)throw Error('Metadata readback mismatch: '+key);
+                console.log('VERIFIED draft field: '+key);
+              }
+            }
+            let failed=false;
+            try { await sync(localization,'appStoreVersionLocalizations',versionAttrs); }
+            catch(e) { console.error(safe(e)); failed=true; }
+            try {
+              const infos=(await request('apps/'+appId+'/appInfos?limit=20')).data;
+              const eligible=infos.filter(i=>(i.attributes?.appStoreState||i.attributes?.state)==='PREPARE_FOR_SUBMISSION');
+              const target=eligible.length===1 ? eligible[0] : (infos.length===1 && !released && !infos[0].attributes?.appStoreState && !infos[0].attributes?.state ? infos[0] : null);
+              if(!target)throw Error('Unable to identify editable app info');
+              const infoLoc=(await request('appInfos/'+encodeURIComponent(target.id)+'/appInfoLocalizations?limit=50')).data.filter(l=>l.attributes?.locale==='en-US');
+              if(infoLoc.length!==1||infoLoc[0].attributes?.name!=='Mia Home AI')throw Error('Unexpected app info localization or name');
+              await sync(infoLoc[0],'appInfoLocalizations',infoAttrs);
+            } catch(e) { console.error(safe(e)); failed=true; }
+            try {
+              const linked=await request('appStoreVersions/'+versionId+'?fields%5BappStoreVersions%5D=build&include=build');
+              console.log('AUDIT version 1.0 has selected build: '+Boolean(linked.data?.relationships?.build?.data));
+            } catch(e) { console.log('AUDIT selected build unavailable'); }
+            try {
+              const sets=(await request('appStoreVersionLocalizations/'+encodeURIComponent(localization.id)+'/appScreenshotSets?include=appScreenshots&limit=50')).data;
+              console.log('AUDIT screenshot sets: '+sets.length);
+              for(const set of sets)console.log('AUDIT '+set.attributes?.screenshotDisplayType+' screenshot count: '+(set.relationships?.appScreenshots?.data?.length??'unknown'));
+            } catch(e) { console.log('AUDIT screenshot set count unavailable'); }
+            try {
+              const builds=(await request('builds?filter%5Bapp%5D='+appId+'&include=preReleaseVersion&sort=-uploadedDate&limit=8')).data;
+              console.log('AUDIT recent uploaded build numbers: '+builds.map(b=>String(b.attributes?.version||'unknown').replace(/[^0-9.]/g,'')).join(', '));
+            } catch(e) { console.log('AUDIT build list unavailable'); }
+            console.log('Draft only; no build selected, no review submission or release performed.');
+            if(failed)process.exitCode=1;
+          }
+          main().catch(error => {
+            console.error(/^(Apple API (GET|PATCH) [A-Za-z]+ HTTP \d+|Wrong app identity|Expected one unreleased version 1\.0|Expected editable draft|Expected one en-US version localization)$/.test(error.message)?error.message:'Draft check failed safely.');
+            process.exitCode=1;
+          });
+          NODE
