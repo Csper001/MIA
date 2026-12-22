@@ -2,12 +2,12 @@
   "expo": {
     "name": "Mia Home AI",
     "slug": "mia-home-ai",
-    "version": "0.1.1",
+    "version": "1.0",
     "orientation": "portrait",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.miahomeai.mobile",
-      "buildNumber": "4"
+      "buildNumber": "6"
     },
     "plugins": [
       [
