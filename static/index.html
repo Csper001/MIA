@@ -206,7 +206,7 @@ fetch('/api/checkout/status',{cache:'no-store'}).then(r=>r.ok?r.json():null).the
  if(!d || typeof d.live_enabled!=='boolean'||typeof d.sandbox_enabled!=='boolean'||d.live_enabled===d.sandbox_enabled)return;
  checkoutMode=d.live_enabled?'live':'sandbox';
  const button=document.getElementById('buyCredits');
- button.textContent=d.live_enabled?'Buy 3 makeovers for $5 USD':'Test checkout — 3 makeovers ($5 simulated)';
+ button.textContent=d.live_enabled?'Buy 3 makeovers for $5 USD plus applicable tax':'Test checkout — 3 makeovers ($5 simulated)';
  button.hidden=false;
  document.getElementById('interestOffer').hidden=true;
 }).catch(()=>{});
