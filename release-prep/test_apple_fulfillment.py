@@ -15,7 +15,7 @@ class SandboxRedemptionTests(unittest.IsolatedAsyncioTestCase):
             revocationDate=None, appAccountToken=str(self.user), transactionId="1234",
         )
         self.verifier.verify_and_decode_signed_transaction.return_value = self.tx
-        self.rpc = AsyncMock(return_value="sandbox_recorded")
+        self.rpc = AsyncMock(return_value="sandbox_granted")
 
     async def redeem(self):
         return await redeem_sandbox("signed-fixture", verifier=self.verifier,
@@ -23,9 +23,9 @@ class SandboxRedemptionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_sandbox_records_without_real_credits(self):
         result = await self.redeem()
-        self.assertEqual(result, {"environment":"Sandbox","status":"sandbox_recorded",
-            "credits_granted":0,"finish_transaction":True})
-        self.rpc.assert_awaited_once_with("mia_grant_apple_purchase", {
+        self.assertEqual(result, {"environment":"Sandbox","status":"sandbox_granted",
+            "credits_granted":3,"finish_transaction":True})
+        self.rpc.assert_awaited_once_with("mia_grant_apple_test_credits", {
             "p_user_id":str(self.user),"p_environment":"Sandbox","p_transaction_id":"1234"})
 
     async def test_replay_acknowledged_without_grant(self):
