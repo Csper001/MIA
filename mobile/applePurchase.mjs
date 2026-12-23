@@ -33,3 +33,34 @@ export async function redeemSandboxPurchase({purchase,accountId,getSession,redee
   await finish({purchase,isConsumable:true});
   return result;
 }
+
+const STORE_ERRORS = {
+  'user-cancelled':'Apple cancelled the purchase.',
+  'user-error':'Apple could not authenticate the purchase. Check Media & Purchases.',
+  'iap-not-available':'Apple in-app purchases are unavailable on this device.',
+  'item-unavailable':'Apple reports this credit pack is unavailable.',
+  'sku-not-found':'Apple could not find this credit pack.',
+  'network-error':'Apple could not connect. Check your internet connection.',
+  'pending':'Apple is still processing the purchase.',
+  'deferred-payment':'Apple is waiting for purchase approval.',
+  'purchase-in-progress':'Apple already has a purchase in progress.',
+  'purchase-verification-failed':'Apple could not verify the transaction.',
+  'transaction-validation-failed':'Apple could not validate the transaction.',
+  'billing-unavailable':'Apple billing is unavailable.',
+  'developer-error':'Apple rejected the purchase configuration.',
+  'service-error':'Apple returned a StoreKit service error.',
+  'service-timeout':'Apple did not respond in time.',
+  'interrupted':'Apple interrupted the purchase.',
+  'already-owned':'Apple reports an unfinished purchase.',
+  'purchase-error':'Apple did not complete the purchase.',
+  'unknown':'Apple did not return a specific purchase error.'
+};
+export function purchaseFailureMessage(error){
+  const code=error?.code;
+  return typeof code==='string' && Object.hasOwn(STORE_ERRORS,code)
+    ? STORE_ERRORS[code]+' ('+code+')'
+    : 'Apple did not complete the purchase (unclassified).';
+}
+export function purchaseResults(value){
+  return (Array.isArray(value)?value:value?[value]:[]).filter(p=>p && typeof p.id==='string' && p.id.length>0);
+}
