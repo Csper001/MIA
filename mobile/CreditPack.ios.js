@@ -5,7 +5,7 @@ import {initConnection,endConnection,fetchProducts,getPendingTransactionsIOS,
 import {requireOptionalNativeModule} from 'expo';
 import {getTestSession} from './testSession';
 import {BASE,miaGet} from './miaApi';
-import {PRODUCT,requestOptions,redeemSandboxPurchase,sandboxPurchaseAllowed} from './applePurchase.mjs';
+import {PRODUCT,requestOptions,redeemSandboxPurchase,sandboxPurchaseAllowed,purchaseFailureMessage,purchaseResults} from './applePurchase.mjs';
 
 const ENABLED=process.env.EXPO_PUBLIC_APPLE_SANDBOX_IAP==='true' && process.env.EXPO_PUBLIC_NATIVE_GENERATION_ENABLED==='false';
 const verification = requireOptionalNativeModule('MiaStoreVerification');
@@ -36,6 +36,8 @@ async function authorizePurchase(accountId){
   if(!installation){
     const confirmedTestFlight=await confirmTestFlight();
     if(!sandboxPurchaseAllowed({status,installation,privateBuild:ENABLED,confirmedTestFlight}))return false;
+    // Let the native alert dismiss before presenting Apple's purchase sheet.
+    await new Promise(resolve=>setTimeout(resolve,650));
   }
   return true;
 }
@@ -47,26 +49,32 @@ async function redeem(signed_transaction,token){
   return r.json();
 }
 export default function CreditPack(props){return ENABLED?<SandboxPack {...props}/>:null;}
-function SandboxPack({accountId,disabled}){
+function SandboxPack({accountId,disabled,onCreditsChanged}){
   const [price,setPrice]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(true);
-  const control=useRef(null);
+  const control=useRef(null), refresh=useRef(onCreditsChanged);
+  refresh.current=onCreditsChanged;
   useEffect(()=>{
     let active=true, connected=false, processing=false, requesting=false;
-    const pending=new Set();
+    const pending=new Set(), completed=new Set();
+    let storeError='', updateCount=0;
     const set=(fn,value)=>{if(active)fn(value);};
     async function deliver(purchase){
-      if(!active||!connected||pending.has(purchase?.id))return;
+      if(!active||!connected||pending.has(purchase?.id)||completed.has(purchase?.id))return;
+      updateCount++;
+      if(purchase?.purchaseState==='pending'){set(setMessage,'Apple is still processing the purchase.');return;}
       pending.add(purchase?.id); processing=true;set(setBusy,true);
       try{
         await authorizeServer(accountId);
         await redeemSandboxPurchase({purchase,accountId,getSession:getTestSession,redeem,finish:finishTransaction});
-        set(setMessage,'Sandbox purchase confirmed. Refresh your test credit balance.');
+        completed.add(purchase.id);
+        set(setMessage,'Sandbox purchase confirmed.');
+        try{if(active)await refresh.current?.();}catch{set(setMessage,'Purchase confirmed. Refresh your credit balance.');}
       }catch{set(setMessage,'Purchase not confirmed. Retry pending purchase from the original Mia account.');}
       finally{pending.delete(purchase?.id);processing=pending.size>0;set(setBusy,processing||requesting);}
     }
     const updates=purchaseUpdatedListener(deliver);
-    const errors=purchaseErrorListener(()=>{requesting=false;set(setBusy,processing);set(setMessage,'Purchase did not complete. Check pending purchases before retrying.');});
-    async function retry(){
+    const errors=purchaseErrorListener(error=>{storeError=purchaseFailureMessage(error);set(setMessage,storeError);});
+    async function retry(initial=false){
       if(!connected||processing||requesting||!active)return;
       requesting=true;set(setBusy,true);
       try{
@@ -76,20 +84,26 @@ function SandboxPack({accountId,disabled}){
         const product=products?.find(p=>p.id===PRODUCT&&p.type==='in-app');
         if(!product?.displayPrice)throw Error('Apple has not returned the test credit pack.');
         set(setPrice,product.displayPrice);set(setMessage,'');
-        try{for(const p of await getPendingTransactionsIOS())await deliver(p);}catch{set(setMessage,'Apple could not check pending purchases. Retry before buying.');}
+        try{const transactions=await getPendingTransactionsIOS();for(const p of transactions)await deliver(p);if(!transactions.length&&!initial)set(setMessage,'No unfinished Apple purchases found. You can try the test purchase again.');}catch{set(setMessage,'Apple could not check pending purchases. Retry before buying.');}
       }catch(e){set(setPrice,'');set(setMessage,['Sign in again.','Payment test server could not be reached.','Payment test server is not enabled.','Apple could not load the test credit pack.','Apple has not returned the test credit pack.'].includes(e.message)?e.message:'Could not check pending purchases.');}
       finally{requesting=false;set(setBusy,processing);}
     }
     async function buy(){
       if(!active||!connected||processing||requesting)return;
-      requesting=true;set(setBusy,true);
+      requesting=true;set(setBusy,true);storeError='';set(setMessage,'');
       try{
         const unresolved=await getPendingTransactionsIOS();
         if(unresolved.length){for(const p of unresolved)await deliver(p);return;}
         if(!active||!(await authorizePurchase(accountId))||!active)return;
-        // StoreKit reports completion through purchaseUpdatedListener.
-        await requestPurchase(requestOptions(accountId));
-      }catch(e){set(setMessage,e.message==='Apple returned an unexpected installation. Purchase blocked.'?e.message:'Purchase did not complete. Retry any pending purchase.');}
+        // StoreKit can report completion via the listener or the returned transaction.
+        await authorizeServer(accountId);
+        if(!active)return;
+        const before=updateCount;
+        const result=await requestPurchase(requestOptions(accountId));
+        const purchases=purchaseResults(result);
+        for(const p of purchases)await deliver(p);
+        if(!purchases.length&&before===updateCount&&!storeError)set(setMessage,'Apple returned no completed transaction (no-transaction). If no purchase sheet appeared, check Media & Purchases.');
+      }catch(e){set(setMessage,['Apple returned an unexpected installation. Purchase blocked.','Sign in again.','Payment test server could not be reached.','Payment test server is not enabled.'].includes(e.message)?e.message:storeError||purchaseFailureMessage(e));}
       finally{requesting=false;set(setBusy,processing);}
     }
     control.current={buy,retry};
@@ -97,7 +111,7 @@ function SandboxPack({accountId,disabled}){
       connected=await initConnection();
       if(!active){if(connected)await endConnection();return;}
       if(!connected)throw Error();
-      await retry();
+      await retry(true);
     }catch{set(setBusy,false);set(setMessage,'Could not connect to Apple. Reopen Account to retry.');}})();
     return()=>{active=false;control.current=null;updates.remove();errors.remove();if(connected)endConnection().catch(()=>{});};
   },[accountId]);
