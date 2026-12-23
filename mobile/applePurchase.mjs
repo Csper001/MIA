@@ -1,15 +1,17 @@
 export const PRODUCT = 'com.miahomeai.mobile.credits3';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export function sandboxReady(status, appTransaction) {
-  return status?.sandbox_enabled === true && appTransaction?.environment?.toLowerCase() === 'sandbox'
-    && appTransaction.bundleId === 'com.miahomeai.mobile';
-}
-// A private TestFlight build may lack AppTransaction before its first purchase.
-// Never authorize known wrong installations, production builds, or an unconfirmed fallback.
+// The local receipt path is only a pre-purchase safety hint, not transaction proof.
+// Never call Apple's app-installation authentication on the purchase path.
 export function sandboxPurchaseAllowed({status,installation,privateBuild,confirmedTestFlight=false}) {
-  if(privateBuild!==true || status?.sandbox_enabled!==true)return false;
-  if(installation!=null)return sandboxReady(status,installation);
-  return confirmedTestFlight===true;
+  if(privateBuild!==true || status?.sandbox_enabled!==true || installation?.bundleId!=='com.miahomeai.mobile')return false;
+  if(installation.marker==='SandboxReceipt')return true;
+  return installation.marker==='MissingReceipt' && confirmedTestFlight===true;
+}
+export async function authorizeTestPurchase({status,installation,privateBuild,confirmTestFlight}) {
+  if(sandboxPurchaseAllowed({status,installation,privateBuild}))return true;
+  if(!sandboxPurchaseAllowed({status,installation,privateBuild,confirmedTestFlight:true}))
+    throw Error('This installation is not eligible for a TestFlight purchase.');
+  return (await confirmTestFlight())===true;
 }
 export function requestOptions(accountId) {
   if (!UUID.test(accountId)) throw Error('Valid Mia account required.');
@@ -35,7 +37,7 @@ export async function redeemSandboxPurchase({purchase,accountId,getSession,redee
 }
 
 const STORE_ERRORS = {
-  'user-cancelled':'Apple cancelled the purchase.',
+  'user-cancelled':'Apple ended the purchase before completion.',
   'user-error':'Apple could not authenticate the purchase. Check Media & Purchases.',
   'iap-not-available':'Apple in-app purchases are unavailable on this device.',
   'item-unavailable':'Apple reports this credit pack is unavailable.',
