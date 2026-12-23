@@ -322,6 +322,26 @@ async def credit_rpc(name: str, payload: dict):
         raise HTTPException(503,"Credit database operation failed.")
     return response.json()
 
+@app.get("/api/apple/sandbox/status")
+async def apple_sandbox_status(authorization: str | None = Header(default=None)):
+    customer = await verified_customer(authorization)
+    if (os.getenv("MIA_ENABLE_APPLE_SANDBOX_REDEMPTION") != "true"
+            or os.getenv("MIA_DEPLOYMENT_ENV") != "sandbox"):
+        return {"sandbox_enabled": False}
+    # Explicit staging enablement attests to an isolated, migrated database.
+    # Check deletion state and trust-root availability before showing checkout.
+    try:
+        if await pending_deletion(customer):
+            return {"sandbox_enabled": False}
+        from apple_purchase import build_verifier
+        paths = os.environ["MIA_APPLE_ROOT_CERT_PATHS"].split(os.pathsep)
+        roots = [Path(path).read_bytes() for path in paths if path]
+        build_verifier(root_certificates=roots, environment="Sandbox")
+    except Exception:
+        return {"sandbox_enabled": False}
+    return {"sandbox_enabled": True}
+
+
 # Draft sandbox-only Apple IAP endpoint. Do not enable on production.
 @app.post("/api/apple/sandbox/redeem")
 async def apple_sandbox_redeem(request: Request, authorization: str | None = Header(default=None)):
