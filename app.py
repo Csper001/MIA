@@ -322,6 +322,46 @@ async def credit_rpc(name: str, payload: dict):
         raise HTTPException(503,"Credit database operation failed.")
     return response.json()
 
+# Draft sandbox-only Apple IAP endpoint. Do not enable on production.
+@app.post("/api/apple/sandbox/redeem")
+async def apple_sandbox_redeem(request: Request, authorization: str | None = Header(default=None)):
+    if (os.getenv("MIA_ENABLE_APPLE_SANDBOX_REDEMPTION") != "true"
+            or os.getenv("MIA_DEPLOYMENT_ENV") != "sandbox"):
+        raise HTTPException(503, "Apple sandbox purchases are not enabled.")
+    customer = await verified_customer(authorization)
+    from apple_purchase import build_verifier, InvalidPurchase
+    from apple_fulfillment import redeem_sandbox, FulfillmentUnavailable
+    import json
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > 40_000:
+            raise HTTPException(413, "Transaction payload too large.")
+        raw.extend(chunk)
+    try:
+        body = json.loads(raw)
+        if not isinstance(body, dict) or set(body) != {"signed_transaction"}:
+            raise ValueError()
+        signed = body["signed_transaction"]
+        if not isinstance(signed, str) or not 1 <= len(signed) <= 32768:
+            raise ValueError()
+    except (ValueError, UnicodeError):
+        raise HTTPException(400, "Invalid transaction payload.") from None
+    # Only operator-provisioned Apple PKI DER trust roots are accepted.
+    try:
+        paths = os.environ["MIA_APPLE_ROOT_CERT_PATHS"].split(os.pathsep)
+        roots = [Path(path).read_bytes() for path in paths if path]
+        verifier = build_verifier(root_certificates=roots, environment="Sandbox")
+    except Exception:
+        raise HTTPException(503, "Apple purchase verification unavailable.") from None
+    try:
+        return await redeem_sandbox(signed, verifier=verifier,
+            account_id=customer["user_id"], credit_rpc=credit_rpc)
+    except InvalidPurchase:
+        raise HTTPException(400, "Unable to verify Apple transaction.") from None
+    except FulfillmentUnavailable:
+        raise HTTPException(503, "Unable to record Apple transaction.") from None
+
+
 async def storage_request(method: str, path: str, *, content: bytes | None = None, content_type: str | None = None):
     url, key = credit_config()
     headers = {"apikey": key, "Authorization": "Bearer " + key}
