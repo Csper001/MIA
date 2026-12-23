@@ -7,7 +7,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.miahomeai.mobile",
-      "buildNumber": "6"
+      "buildNumber": "20"
     },
     "plugins": [
       [
@@ -16,7 +16,8 @@
           "photosPermission": "Choose a photo of your space, yourself, or another subject you have permission to edit."
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-iap"
     ],
     "scheme": "com.miahomeai.mobile",
     "owner": "csper001s-team",

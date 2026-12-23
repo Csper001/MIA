@@ -65,6 +65,25 @@
       },
       "channel": "creative-testflight",
       "autoIncrement": true
+    },
+    "apple-sandbox": {
+      "distribution": "store",
+      "environment": "preview",
+      "channel": "apple-sandbox",
+      "autoIncrement": false,
+      "env": {
+        "EXPO_PUBLIC_APPLE_SANDBOX_IAP": "true",
+        "EXPO_PUBLIC_APPLE_TEST_SUPABASE_KEY": "sb_publishable_E6rlJaVgbKahbxO36DZvaA_haddCk1W",
+        "EXPO_PUBLIC_MOBILE_AUTH_ENABLED": "true",
+        "EXPO_PUBLIC_PUBLIC_ACCOUNTS_ENABLED": "true",
+        "EXPO_PUBLIC_NATIVE_GENERATION_ENABLED": "false",
+        "EXPO_PUBLIC_ACCOUNT_DELETION_ENABLED": "false",
+        "EXPO_PUBLIC_CREATIVE_PHOTOS_ENABLED": "false"
+      },
+      "ios": {
+        "simulator": false,
+        "image": "latest"
+      }
     }
   },
   "submit": {
@@ -79,6 +98,11 @@
       }
     },
     "creative-testflight": {
+      "ios": {
+        "ascAppId": "6845186047"
+      }
+    },
+    "apple-sandbox": {
       "ios": {
         "ascAppId": "6845186047"
       }

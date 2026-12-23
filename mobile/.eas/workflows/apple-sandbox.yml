@@ -1,0 +1,28 @@
+name: Mia Apple sandbox purchase test (build only)
+"on":
+  push:
+    branches: ['mobile/apple-iap-sandbox']
+    paths: ['mobile/.eas/apple-sandbox-build-request.json']
+concurrency:
+  group: mia-apple-sandbox
+  cancel_in_progress: false
+jobs:
+  verify:
+    name: Verify sandbox build isolation and tests
+    environment: preview
+    steps:
+      - uses: eas/checkout
+      - name: Assert sandbox release profile
+        run: |
+          node -e 'const a=require("node:assert/strict"); const e=require("./eas.json").build["apple-sandbox"]; const s=require("./app.json").expo; a.equal(e.distribution,"store"); a.equal(e.environment,"preview"); a.equal(e.channel,"apple-sandbox"); a.equal(e.env.EXPO_PUBLIC_APPLE_SANDBOX_IAP,"true"); a.equal(e.env.EXPO_PUBLIC_NATIVE_GENERATION_ENABLED,"false"); a.equal(e.env.EXPO_PUBLIC_PUBLIC_ACCOUNTS_ENABLED,"true"); a.equal(s.ios.buildNumber,"20"); a.equal(s.ios.bundleIdentifier,"com.miahomeai.mobile");'
+      - name: Run mobile tests
+        run: npm test
+  build_ios:
+    name: Build sandbox-only iOS payment test
+    type: build
+    needs: [verify]
+    environment: preview
+    params:
+      platform: ios
+      profile: apple-sandbox
+# Intentionally no app review, public release, or paid TestFlight workflow job.

@@ -4,10 +4,11 @@ import * as SecureStore from 'expo-secure-store';
 import {miaGet} from './miaApi';
 import {signupTermsMetadata} from './signupTerms.mjs';
 export const callback='com.miahomeai.mobile://login-callback';
-const key=process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || "sb_publishable_-GZ2KEdYbUEVPCDGE8bItg_TAKh_JNB";
+const sandbox=process.env.EXPO_PUBLIC_APPLE_SANDBOX_IAP==='true';
+const key=sandbox?process.env.EXPO_PUBLIC_APPLE_TEST_SUPABASE_KEY:process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || "sb_publishable_-GZ2KEdYbUEVPCDGE8bItg_TAKh_JNB";
 export const mobileAuthEnabled=process.env.EXPO_PUBLIC_MOBILE_AUTH_ENABLED==='true';
 const storage={getItem:k=>SecureStore.getItemAsync(k),setItem:(k,v)=>SecureStore.setItemAsync(k,v),removeItem:k=>SecureStore.deleteItemAsync(k)};
-export const authClient=key?.startsWith('sb_publishable_')?createClient('https://tmyuhplzbjxpwkatxrpp.supabase.co',key,{auth:{storage,flowType:'pkce',persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}}):null;
+export const authClient=key?.startsWith('sb_publishable_')?createClient(sandbox?'https://wsxclvpvnpnylvkztmvf.supabase.co':'https://tmyuhplzbjxpwkatxrpp.supabase.co',key,{auth:{storage,flowType:'pkce',persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}}):null;
 export async function sendLink(email){
  if(!authClient||!mobileAuthEnabled)throw new Error('Mobile sign-in is not enabled yet.');
  const {error}=await authClient.auth.signInWithOtp({email:email.trim(),options:{emailRedirectTo:callback,shouldCreateUser:false}});
