@@ -3,7 +3,7 @@ import {Button,Text,View} from 'react-native';
 import {initConnection,endConnection,fetchProducts,getAppTransactionIOS,getPendingTransactionsIOS,
   purchaseUpdatedListener,purchaseErrorListener,requestPurchase,finishTransaction} from 'expo-iap';
 import {getTestSession} from './testSession';
-import {miaGet} from './miaApi';
+import {BASE,miaGet} from './miaApi';
 import {PRODUCT,requestOptions,redeemSandboxPurchase,sandboxReady} from './applePurchase.mjs';
 
 const ENABLED=process.env.EXPO_PUBLIC_APPLE_SANDBOX_IAP==='true';
@@ -14,7 +14,7 @@ async function authorize(accountId){
   if(!sandboxReady(status,await getAppTransactionIOS()))throw Error('Sandbox testing is unavailable.');
 }
 async function redeem(signed_transaction,token){
-  const r=await fetch('https://miahomeai.com/api/apple/sandbox/redeem',{
+  const r=await fetch(BASE+'/api/apple/sandbox/redeem',{
     method:'POST',redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
     body:JSON.stringify({signed_transaction})});
   if(!r.ok)throw Error('Mia could not confirm the purchase. Retry pending purchase.');
@@ -34,7 +34,7 @@ function SandboxPack({accountId,disabled}){
       try{
         await authorize(accountId);
         await redeemSandboxPurchase({purchase,accountId,getSession:getTestSession,redeem,finish:finishTransaction});
-        set(setMessage,'Sandbox transaction recorded. No real credits or charges.');
+        set(setMessage,'Sandbox purchase confirmed. Refresh your test credit balance.');
       }catch{set(setMessage,'Purchase not confirmed. Retry pending purchase from the original Mia account.');}
       finally{pending.delete(purchase?.id);processing=pending.size>0;set(setBusy,processing||requesting);}
     }
@@ -77,7 +77,7 @@ function SandboxPack({accountId,disabled}){
   },[accountId]);
   return <View style={{gap:8,padding:12,borderRadius:12,backgroundColor:'#F3F5EF'}}>
     <Text style={{fontWeight:'600',color:'#34473A'}}>Sandbox: 3 makeover credits</Text>
-    <Text>Test transactions only. No real charges or credits.</Text>
+    <Text>Test credits only. No real charges.</Text>
     <Button title={price?'Test purchase — '+price:'Test purchase unavailable'} disabled={disabled||busy||!price} onPress={()=>control.current?.buy()}/>
     <Button title="Retry pending purchase" disabled={disabled||busy} onPress={()=>control.current?.retry()}/>
     <Text accessibilityLiveRegion="polite">{message}</Text>
