@@ -7,7 +7,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.miahomeai.mobile",
-      "buildNumber": "23"
+      "buildNumber": "24"
     },
     "plugins": [
       [
