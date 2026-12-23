@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Button,Text,View} from 'react-native';
+import {Pressable,Text,View,StyleSheet} from 'react-native';
 import {initConnection,endConnection,fetchProducts,getAppTransactionIOS,getPendingTransactionsIOS,
   purchaseUpdatedListener,purchaseErrorListener,requestPurchase,finishTransaction} from 'expo-iap';
 import {getTestSession} from './testSession';
@@ -10,8 +10,12 @@ const ENABLED=process.env.EXPO_PUBLIC_APPLE_SANDBOX_IAP==='true';
 async function authorize(accountId){
   const s=await getTestSession();
   if(s?.user?.id!==accountId)throw Error('Sign in again.');
-  const status=await miaGet('/api/apple/sandbox/status',s.access_token);
-  if(!sandboxReady(status,await getAppTransactionIOS()))throw Error('Sandbox testing is unavailable.');
+  let status;
+  try{status=await miaGet('/api/apple/sandbox/status',s.access_token);}catch{throw Error('Payment test server could not be reached.');}
+  if(status?.sandbox_enabled!==true)throw Error('Payment test server is not enabled.');
+  let transaction;
+  try{transaction=await getAppTransactionIOS();}catch{throw Error('Apple could not verify this TestFlight installation.');}
+  if(!sandboxReady(status,transaction))throw Error('Apple did not confirm the expected sandbox app.');
 }
 async function redeem(signed_transaction,token){
   const r=await fetch(BASE+'/api/apple/sandbox/redeem',{
@@ -46,11 +50,12 @@ function SandboxPack({accountId,disabled}){
       try{
         await authorize(accountId);
         for(const p of await getPendingTransactionsIOS())await deliver(p);
-        const products=await fetchProducts({skus:[PRODUCT],type:'in-app'});
+        let products;
+        try{products=await fetchProducts({skus:[PRODUCT],type:'in-app'});}catch{throw Error('Apple could not load the test credit pack.');}
         const product=products?.find(p=>p.id===PRODUCT&&p.type==='in-app');
-        if(!product?.displayPrice)throw Error();
+        if(!product?.displayPrice)throw Error('Apple has not returned the test credit pack.');
         set(setPrice,product.displayPrice);
-      }catch{set(setPrice,'');set(setMessage,'Sandbox testing is not available.');}
+      }catch(e){set(setPrice,'');set(setMessage,['Sign in again.','Payment test server could not be reached.','Payment test server is not enabled.','Apple could not verify this TestFlight installation.','Apple did not confirm the expected sandbox app.','Apple could not load the test credit pack.','Apple has not returned the test credit pack.'].includes(e.message)?e.message:'Could not check pending purchases.');}
       finally{requesting=false;set(setBusy,processing);}
     }
     async function buy(){
@@ -72,14 +77,27 @@ function SandboxPack({accountId,disabled}){
       if(!active){if(connected)await endConnection();return;}
       if(!connected)throw Error();
       await retry();
-    }catch{set(setBusy,false);set(setMessage,'Sandbox testing is not available.');}})();
+    }catch{set(setBusy,false);set(setMessage,'Could not connect to Apple. Reopen Account to retry.');}})();
     return()=>{active=false;control.current=null;updates.remove();errors.remove();if(connected)endConnection().catch(()=>{});};
   },[accountId]);
-  return <View style={{gap:8,padding:12,borderRadius:12,backgroundColor:'#F3F5EF'}}>
-    <Text style={{fontWeight:'600',color:'#34473A'}}>Sandbox: 3 makeover credits</Text>
-    <Text>Test credits only. No real charges.</Text>
-    <Button title={price?'Test purchase — '+price:'Test purchase unavailable'} disabled={disabled||busy||!price} onPress={()=>control.current?.buy()}/>
-    <Button title="Retry pending purchase" disabled={disabled||busy} onPress={()=>control.current?.retry()}/>
-    <Text accessibilityLiveRegion="polite">{message}</Text>
+  return <View style={styles.card}>
+    <Text style={styles.title}>3 additional makeovers</Text>
+    <Text style={styles.note}>Sandbox pack · No charge</Text>
+    <Pressable accessibilityRole="button" accessibilityState={{disabled:disabled||busy||!price}} disabled={disabled||busy||!price} style={[styles.buy,(disabled||busy||!price)&&styles.disabled]} onPress={()=>control.current?.buy()}>
+      <Text style={styles.buyText}>{busy?'Checking Apple…':price?'Test purchase · '+price:'Purchase unavailable'}</Text>
+    </Pressable>
+    {!!message&&<Text accessibilityLiveRegion="polite" style={styles.note}>{message}</Text>}
+    <Pressable accessibilityRole="button" accessibilityState={{disabled:disabled||busy}} disabled={disabled||busy} style={styles.retry} onPress={()=>control.current?.retry()}><Text style={[styles.link,(disabled||busy)&&styles.dim]}>Retry pending purchase</Text></Pressable>
   </View>;
 }
+const styles=StyleSheet.create({
+ card:{gap:9,padding:14,borderRadius:14,backgroundColor:'#F1F4EF'},
+ title:{fontWeight:'700',fontSize:17,color:'#34473A'},
+ note:{fontSize:14,lineHeight:20,color:'#59675A'},
+ buy:{minHeight:48,alignItems:'center',justifyContent:'center',borderRadius:12,backgroundColor:'#34473A',padding:12},
+ disabled:{backgroundColor:'#69766C'},
+ buyText:{fontSize:16,fontWeight:'600',color:'#FFF',textAlign:'center'},
+ retry:{minHeight:44,justifyContent:'center',alignItems:'center'},
+ link:{fontSize:15,fontWeight:'600',color:'#34473A'},
+ dim:{opacity:0.6},
+});
