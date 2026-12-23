@@ -1,14 +1,14 @@
-name: Upload existing Mia Apple sandbox build 20
+name: Upload existing Mia Apple sandbox build 21
 "on":
   push:
     branches: ['mobile/apple-iap-sandbox']
     paths: ['mobile/.eas/workflows/apple-sandbox-upload.yml']
 concurrency:
-  group: mia-apple-sandbox-upload-20
+  group: mia-apple-sandbox-upload-21
   cancel_in_progress: false
 jobs:
   get_sandbox_build:
-    name: Find exact completed sandbox build
+    name: Wait for exact sandbox build
     type: get-build
     params:
       platform: ios
@@ -17,8 +17,9 @@ jobs:
       channel: apple-sandbox
       app_identifier: com.miahomeai.mobile
       app_version: '1.0'
-      app_build_version: '20'
-      git_commit_hash: de62ffcd14dbe284690171e8a6a9906315061f3f
+      app_build_version: '21'
+      wait_for_in_progress: true
+      git_commit_hash: f28c3ebaf14c513b0ddc270cc08bc5107ddbfa7e
   upload_sandbox_build:
     name: Upload existing sandbox binary to App Store Connect
     needs: [get_sandbox_build]
