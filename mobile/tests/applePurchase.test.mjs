@@ -24,3 +24,16 @@ test('private TestFlight fallback requires explicit confirmation and sandbox ser
    assert.equal(sandboxPurchaseAllowed({...base,installation,confirmedTestFlight:true}),false);
  assert.equal(sandboxPurchaseAllowed({...base,installation:{environment:'Sandbox',bundleId:'com.miahomeai.mobile'}}),true);
 });
+
+import {purchaseFailureMessage,purchaseResults} from '../applePurchase.mjs';
+test('StoreKit diagnostics expose only controlled codes and messages',()=>{
+ assert.match(purchaseFailureMessage({code:'user-error',message:'private'}),/user-error/);
+ assert.match(purchaseFailureMessage({code:'user-cancelled'}),/user-cancelled/);
+ assert.equal(purchaseFailureMessage({code:'secret-value',message:'private'}),'Apple did not complete the purchase (unclassified).');
+ assert.match(purchaseFailureMessage({code:'__proto__'}),/unclassified/);
+});
+test('accept direct transaction and array results, not empty response',()=>{
+ assert.deepEqual(purchaseResults(p),[p]);
+ assert.deepEqual(purchaseResults([null,p,{}]),[p]);
+ assert.deepEqual(purchaseResults(null),[]);
+});
