@@ -260,6 +260,129 @@ async def credit_rpc(name: str, payload: dict):
         raise HTTPException(503,"Credit database operation failed.")
     return response.json()
 
+# Apple sandbox: hard-pin the isolated project and reject all non-test routes
+# whenever the sandbox deployment flag is enabled.
+APPLE_TEST_SUPABASE_URL = "https://wsxclvpvnpnylvkztmvf.supabase.co"
+
+def apple_sandbox_configured():
+    return (os.getenv("MIA_ENABLE_APPLE_SANDBOX_REDEMPTION") == "true"
+            and os.getenv("MIA_DEPLOYMENT_ENV") == "sandbox"
+            and os.getenv("SUPABASE_URL", "").rstrip("/") == APPLE_TEST_SUPABASE_URL
+            and bool(os.getenv("SUPABASE_SECRET_KEY"))
+            and bool(os.getenv("SUPABASE_PUBLISHABLE_KEY")))
+
+def apple_root_certificates():
+    import base64, hashlib
+    # Public Apple Root CA - G3, downloaded from Apple PKI and checked against
+    # Apple's published SHA-256 fingerprint. No private key is stored here.
+    root = base64.b64decode((ROOT / "release-prep" / "apple-root-g3.der.b64").read_text().strip(), validate=True)
+    if hashlib.sha256(root).hexdigest() != "63343abfb89a6a03ebb57e9b3f5fa7be7c4f5c756f3017b3a8c488c3653e9179":
+        raise ValueError("Unexpected Apple root certificate")
+    return [root]
+
+@app.middleware("http")
+async def apple_test_isolation(request, call_next):
+    if os.getenv("MIA_ENABLE_APPLE_SANDBOX_REDEMPTION") == "true":
+        from fastapi.responses import JSONResponse
+        path = request.url.path
+        if path != "/health" and not apple_sandbox_configured():
+            return JSONResponse({"detail": "Test configuration unavailable."}, status_code=503)
+        allowed = {"/health", "/api/me", "/api/credits", "/api/makeovers",
+                   "/api/apple/sandbox/status", "/api/apple/sandbox/redeem",
+                   "/api/apple/sandbox/health"}
+        if path not in allowed:
+            return JSONResponse({"detail": "Unavailable in Apple sandbox testing."}, status_code=404)
+    return await call_next(request)
+
+@app.get("/api/apple/sandbox/health")
+async def apple_sandbox_health():
+    if not apple_sandbox_configured():
+        raise HTTPException(503, "Sandbox is not ready.")
+    try:
+        from apple_purchase import build_verifier
+        build_verifier(root_certificates=apple_root_certificates(), environment="Sandbox")
+        url, key = credit_config()
+        async with httpx.AsyncClient(timeout=8) as http:
+            r = await http.get(url + "/rest/v1/mia_apple_purchases",
+                params={"select": "transaction_id", "limit": "0"},
+                headers={"apikey": key, "Authorization": "Bearer " + key})
+        if r.status_code != 200:
+            raise ValueError()
+    except Exception:
+        raise HTTPException(503, "Sandbox verification or database is unavailable.") from None
+    return {"sandbox_ready": True, "isolated": True, "live_payments_enabled": False}
+
+async def pending_deletion(customer):
+    url, key = credit_config()
+    try:
+        async with httpx.AsyncClient(timeout=12) as http:
+            response = await http.get(url + "/rest/v1/mia_account_deletion_requests",
+                params={"user_id": "eq." + customer["user_id"], "select": "requested_at", "limit": "1"},
+                headers={"apikey": key, "Authorization": "Bearer " + key})
+    except httpx.HTTPError as exc:
+        raise HTTPException(503, "Account deletion status unavailable.") from exc
+    if response.status_code != 200:
+        raise HTTPException(503, "Account deletion status unavailable.")
+    rows = response.json()
+    return rows[0]["requested_at"] if rows else None
+
+
+@app.get("/api/apple/sandbox/status")
+async def apple_sandbox_status(authorization: str | None = Header(default=None)):
+    customer = await verified_customer(authorization)
+    if (not apple_sandbox_configured()):
+        return {"sandbox_enabled": False}
+    # Explicit staging enablement attests to an isolated, migrated database.
+    # Check deletion state and trust-root availability before showing checkout.
+    try:
+        if await pending_deletion(customer):
+            return {"sandbox_enabled": False}
+        from apple_purchase import build_verifier
+        roots = apple_root_certificates()
+        build_verifier(root_certificates=roots, environment="Sandbox")
+    except Exception:
+        return {"sandbox_enabled": False}
+    return {"sandbox_enabled": True}
+
+
+# Draft sandbox-only Apple IAP endpoint. Do not enable on production.
+@app.post("/api/apple/sandbox/redeem")
+async def apple_sandbox_redeem(request: Request, authorization: str | None = Header(default=None)):
+    if (not apple_sandbox_configured()):
+        raise HTTPException(503, "Apple sandbox purchases are not enabled.")
+    customer = await verified_customer(authorization)
+    from apple_purchase import build_verifier, InvalidPurchase
+    from apple_fulfillment import redeem_sandbox, FulfillmentUnavailable
+    import json
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > 40_000:
+            raise HTTPException(413, "Transaction payload too large.")
+        raw.extend(chunk)
+    try:
+        body = json.loads(raw)
+        if not isinstance(body, dict) or set(body) != {"signed_transaction"}:
+            raise ValueError()
+        signed = body["signed_transaction"]
+        if not isinstance(signed, str) or not 1 <= len(signed) <= 32768:
+            raise ValueError()
+    except (ValueError, UnicodeError):
+        raise HTTPException(400, "Invalid transaction payload.") from None
+    # Only operator-provisioned Apple PKI DER trust roots are accepted.
+    try:
+        roots = apple_root_certificates()
+        verifier = build_verifier(root_certificates=roots, environment="Sandbox")
+    except Exception:
+        raise HTTPException(503, "Apple purchase verification unavailable.") from None
+    try:
+        return await redeem_sandbox(signed, verifier=verifier,
+            account_id=customer["user_id"], credit_rpc=credit_rpc)
+    except InvalidPurchase:
+        raise HTTPException(400, "Unable to verify Apple transaction.") from None
+    except FulfillmentUnavailable:
+        raise HTTPException(503, "Unable to record Apple transaction.") from None
+
+
 async def storage_request(method: str, path: str, *, content: bytes | None = None, content_type: str | None = None):
     url, key = credit_config()
     headers = {"apikey": key, "Authorization": "Bearer " + key}
