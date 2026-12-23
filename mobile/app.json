@@ -7,7 +7,8 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.miahomeai.mobile",
-      "buildNumber": "20"
+      "buildNumber": "20",
+      "usesAppleSignIn": true
     },
     "plugins": [
       [
@@ -17,7 +18,8 @@
         }
       ],
       "expo-secure-store",
-      "expo-iap"
+      "expo-iap",
+      "expo-apple-authentication"
     ],
     "scheme": "com.miahomeai.mobile",
     "owner": "csper001s-team",
