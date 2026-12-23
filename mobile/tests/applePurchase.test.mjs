@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {PRODUCT,sandboxReady,requestOptions,redeemSandboxPurchase} from '../applePurchase.mjs';
+import {PRODUCT,sandboxReady,sandboxPurchaseAllowed,requestOptions,redeemSandboxPurchase} from '../applePurchase.mjs';
 const id='12345678-1234-4234-9234-123456789abc';
 const p={id:'1',store:'apple',productId:PRODUCT,purchaseState:'purchased',quantity:1,environmentIOS:'Sandbox',appAccountToken:id,purchaseToken:'abc.def.ghi'};
 const response={environment:'Sandbox',status:'sandbox_granted',credits_granted:3,finish_transaction:true};
@@ -13,3 +13,14 @@ for(const patch of [{environmentIOS:'Production'},{productId:'wrong'},{quantity:
 test('wrong session cannot redeem',async()=>{const a=args({getSession:async()=>({user:{id:'other'},access_token:'token'}),redeem:async()=>{assert.fail('called redeem')}});await assert.rejects(redeemSandboxPurchase(a.input));assert.equal(a.finished(),0);});
 test('backend failure leaves pending',async()=>{const a=args({redeem:async()=>{throw Error('offline')}});await assert.rejects(redeemSandboxPurchase(a.input));assert.equal(a.finished(),0);});
 test('missing credits or unexpected acknowledgment rejected',async()=>{for(const patch of [{credits_granted:0},{environment:'Production'},{finish_transaction:false},{status:'unknown'}]){const a=args({redeem:async()=>({...response,...patch})});await assert.rejects(redeemSandboxPurchase(a.input));assert.equal(a.finished(),0);}});
+
+test('private TestFlight fallback requires explicit confirmation and sandbox server',()=>{
+ const base={status:{sandbox_enabled:true},privateBuild:true,installation:null};
+ assert.equal(sandboxPurchaseAllowed(base),false);
+ assert.equal(sandboxPurchaseAllowed({...base,confirmedTestFlight:true}),true);
+ assert.equal(sandboxPurchaseAllowed({...base,confirmedTestFlight:true,privateBuild:false}),false);
+ assert.equal(sandboxPurchaseAllowed({...base,confirmedTestFlight:true,status:{sandbox_enabled:false}}),false);
+ for(const installation of [{environment:'Production',bundleId:'com.miahomeai.mobile'},{environment:'Sandbox',bundleId:'other'},{}])
+   assert.equal(sandboxPurchaseAllowed({...base,installation,confirmedTestFlight:true}),false);
+ assert.equal(sandboxPurchaseAllowed({...base,installation:{environment:'Sandbox',bundleId:'com.miahomeai.mobile'}}),true);
+});
