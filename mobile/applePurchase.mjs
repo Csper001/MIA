@@ -20,8 +20,8 @@ export async function redeemSandboxPurchase({purchase,accountId,getSession,redee
   if (session?.user?.id?.toLowerCase() !== accountId.toLowerCase() || !session.access_token)
     throw Error('Sign in to the original Mia account to retry.');
   const result = await redeem(token,session.access_token);
-  if (result?.environment !== 'Sandbox' || !['sandbox_recorded','already_recorded'].includes(result.status)
-      || result.credits_granted !== 0 || result.finish_transaction !== true)
+  if (result?.environment !== 'Sandbox' || !['sandbox_granted','already_recorded'].includes(result.status)
+      || result.credits_granted !== (result.status === 'sandbox_granted' ? 3 : 0) || result.finish_transaction !== true)
     throw Error('Transaction was not confirmed. Retry pending purchase.');
   await finish({purchase,isConsumable:true});
   return result;
