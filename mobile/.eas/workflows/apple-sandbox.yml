@@ -14,7 +14,7 @@ jobs:
       - uses: eas/checkout
       - name: Assert sandbox release profile
         run: |
-          node -e 'const a=require("node:assert/strict"); const e=require("./eas.json").build["apple-sandbox"]; const s=require("./app.json").expo; a.equal(e.distribution,"store"); a.equal(e.environment,"preview"); a.equal(e.channel,"apple-sandbox"); a.equal(e.env.EXPO_PUBLIC_APPLE_SANDBOX_IAP,"true"); a.equal(e.env.EXPO_PUBLIC_NATIVE_GENERATION_ENABLED,"false"); a.equal(e.env.EXPO_PUBLIC_PUBLIC_ACCOUNTS_ENABLED,"true"); a.equal(s.ios.buildNumber,"20"); a.equal(s.ios.bundleIdentifier,"com.miahomeai.mobile");'
+          node -e 'const a=require("node:assert/strict"); const e=require("./eas.json").build["apple-sandbox"]; const s=require("./app.json").expo; a.equal(e.distribution,"store"); a.equal(e.environment,"preview"); a.equal(e.channel,"apple-sandbox"); a.equal(e.env.EXPO_PUBLIC_APPLE_SANDBOX_IAP,"true"); a.equal(e.env.EXPO_PUBLIC_NATIVE_GENERATION_ENABLED,"false"); a.equal(e.env.EXPO_PUBLIC_PUBLIC_ACCOUNTS_ENABLED,"true"); const r=require("./.eas/apple-sandbox-build-request.json"); a.equal(r.target,"apple-sandbox-build-only"); a.equal(s.ios.buildNumber,r.buildNumber); a.equal(s.version,r.version); a.ok(/^\d+$/.test(r.buildNumber)); a.equal(s.ios.bundleIdentifier,"com.miahomeai.mobile");'
       - name: Run mobile tests
         run: npm test
   build_ios:
