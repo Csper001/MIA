@@ -2,7 +2,7 @@ name: Mia App Store access check
 on:
   push:
     branches: [mobile/app-store-prep]
-    paths: [release-prep/store-access-request.json]
+    paths: [release-prep/store-access-request.json, .github/workflows/mia-store-access.yml]
 permissions: {}
 jobs:
   verify:
@@ -89,6 +89,23 @@ jobs:
               const localizations = await get('appStoreVersions/' + encodeURIComponent(target.id) + '/appStoreVersionLocalizations');
               console.log('Listing locales: ' + localizations.data.map(v => v.attributes?.locale).join(', '));
             }
+            // Read-only monetization and build audit; log only non-secret status fields.
+            try {
+              const purchases = await get('apps/' + appId + '/inAppPurchasesV2?limit=200');
+              console.log('AUDIT in-app purchase count: ' + purchases.data.length);
+              const product = purchases.data.find(p => p.attributes?.productId === 'com.miahomeai.mobile.credits3');
+              console.log('AUDIT planned three-credit product exists: ' + Boolean(product));
+              if (product) console.log('AUDIT planned product state: ' + product.attributes?.state);
+            } catch (e) { console.log('AUDIT in-app purchases unavailable: ' + e.message); }
+            try {
+              const builds = await get('builds?filter%5Bapp%5D=' + appId + '&include=preReleaseVersion&sort=-uploadedDate&limit=10');
+              const versionsById = Object.fromEntries((builds.included || []).filter(x=>x.type==='preReleaseVersions').map(x=>[x.id,x.attributes?.version]));
+              for (const b of builds.data) console.log('AUDIT build: ' + (versionsById[b.relationships?.preReleaseVersion?.data?.id] || 'unknown') + ' (' + b.attributes?.version + ') ' + b.attributes?.processingState);
+              if (target) {
+                const selected = await get('appStoreVersions/' + encodeURIComponent(target.id) + '/build');
+                console.log('AUDIT version 1.0 selected build: ' + (selected.data?.attributes?.version || 'none'));
+              }
+            } catch (e) { console.log('AUDIT builds unavailable: ' + e.message); }
             console.log('Read-only access check complete; no Apple data modified.');
           }
           main().catch(error => {
