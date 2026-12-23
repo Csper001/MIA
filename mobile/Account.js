@@ -86,7 +86,7 @@ export default function Account({accountId,onRefine,designBusy=false,privacyCont
     <Text style={styles.sectionTitle}>Makeover credits</Text>
     <Text accessibilityLiveRegion="polite" style={styles.email}>{credits&&Number.isInteger(credits.free_credits)&&Number.isInteger(credits.paid_credits)?`${credits.free_credits+credits.paid_credits} makeovers remaining (${credits.free_credits} free)`:'Credit balance unavailable'}</Text>
     <Action secondary disabled={busy||!session} title="Refresh credit balance" onPress={()=>run(refreshCredits)}/>
-    <CreditPack accountId={accountId} disabled={busy||designBusy||!session||(deletionEnabled&&!deletion)||Boolean(deletion?.requested_at)}/>
+    <CreditPack accountId={accountId} onCreditsChanged={refreshCredits} disabled={busy||designBusy||!session||(deletionEnabled&&!deletion)||Boolean(deletion?.requested_at)}/>
    </View>}
    {privacyControls}
    <View style={styles.card}>
