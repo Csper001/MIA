@@ -17,7 +17,7 @@ export function savedImageSource(id,token){
  return {uri:BASE+'/api/makeovers/'+encodeURIComponent(id),headers:{Authorization:'Bearer '+token},cache:'reload'};
 }
 // Hard-disabled until an explicitly approved native test release.
-export const generationEnabled=typeof document!=='undefined'||(process.env.EXPO_PUBLIC_MOBILE_AUTH_ENABLED==='true'&&process.env.EXPO_PUBLIC_NATIVE_GENERATION_ENABLED==='true');
+export const generationEnabled=process.env.EXPO_PUBLIC_APPLE_SANDBOX_IAP!=='true'&&(typeof document!=='undefined'||(process.env.EXPO_PUBLIC_MOBILE_AUTH_ENABLED==='true'&&process.env.EXPO_PUBLIC_NATIVE_GENERATION_ENABLED==='true'));
 let generating=false;
 export function buildMakeoverRequest({category,style,request,budget='Not specified'}){
  const prompt=[category,style,request.trim()].filter(Boolean).join(' — ');
