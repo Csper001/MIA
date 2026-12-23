@@ -4,6 +4,13 @@ export function sandboxReady(status, appTransaction) {
   return status?.sandbox_enabled === true && appTransaction?.environment?.toLowerCase() === 'sandbox'
     && appTransaction.bundleId === 'com.miahomeai.mobile';
 }
+// A private TestFlight build may lack AppTransaction before its first purchase.
+// Never authorize known wrong installations, production builds, or an unconfirmed fallback.
+export function sandboxPurchaseAllowed({status,installation,privateBuild,confirmedTestFlight=false}) {
+  if(privateBuild!==true || status?.sandbox_enabled!==true)return false;
+  if(installation!=null)return sandboxReady(status,installation);
+  return confirmedTestFlight===true;
+}
 export function requestOptions(accountId) {
   if (!UUID.test(accountId)) throw Error('Valid Mia account required.');
   return {type:'in-app',request:{apple:{sku:PRODUCT,quantity:1,appAccountToken:accountId,andDangerouslyFinishTransactionAutomatically:false}}};
