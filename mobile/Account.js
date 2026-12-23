@@ -4,6 +4,7 @@ import {authClient,sendLink,mobileAuthEnabled,publicAccountsEnabled,registerAcco
 import {getTestSession} from './testSession';
 import {miaGet,savedImageSource,requestAccountDeletion} from './miaApi';
 import CreditPack from './CreditPack';
+import AppleLogin from './AppleLogin';
 import {prepareSavedRendering} from './refinement';
 const deletionEnabled=publicAccountsEnabled&&process.env.EXPO_PUBLIC_ACCOUNT_DELETION_ENABLED==='true';
 export default function Account({accountId,onRefine,designBusy=false,privacyControls=null}){
@@ -119,6 +120,7 @@ export default function Account({accountId,onRefine,designBusy=false,privacyCont
     <Text style={styles.heading}>{recovering?'Reset your password':signingUp?'Make yourself at home.':'Welcome back.'}</Text>
     <Text style={styles.muted}>{recovering?'Get a secure sign-in link by email. After signing in, change your password in Account.':signingUp?'Create your Mia account.':'Sign in to your Mia account.'}</Text>
    </View>
+   {!recovering&&<AppleLogin disabled={busy} onError={setStatus}/>}
    {!recovering&&publicAccountsEnabled&&<View style={styles.tabs}>
     {['signin','signup'].map(m=><Pressable key={m} accessibilityRole="tab" accessibilityState={{selected:mode===m,disabled:busy}} disabled={busy} onPress={()=>{if(mode!==m)switchMode(m);}} style={[styles.tab,mode===m&&styles.tabActive]}><Text style={[styles.tabText,mode===m&&styles.tabTextActive]}>{m==='signin'?'Sign in':'Create account'}</Text></Pressable>)}
    </View>}
