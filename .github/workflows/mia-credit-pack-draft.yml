@@ -1,0 +1,116 @@
+name: Mia draft Apple credit pack
+on:
+  push:
+    branches: [mobile/app-store-prep]
+    paths: [.github/workflows/mia-credit-pack-draft.yml]
+permissions: {}
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      ASC_IDENTIFIERS: ${{ secrets.ASC_MARKETING_IDENTIFIERS }}
+      ASC_PRIVATE_KEY: ${{ secrets.ASC_MARKETING_PRIVATE_KEY }}
+    steps:
+      - name: Configure only unreleased credit product
+        shell: bash
+        run: |
+          node <<'NODE'
+          const crypto = require('node:crypto');
+          const identifiers = (process.env.ASC_IDENTIFIERS || '').trim();
+          const keyId = identifiers.match(/\b[A-Z0-9]{10}\b/)?.[0];
+          const issuer = identifiers.match(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i)?.[0];
+          const supplied = (process.env.ASC_PRIVATE_KEY || '').trim().replace(/^\uFEFF/, '').replace(/\\n/g, '\n');
+          const appId = '6845186047';
+          const bundleId = 'com.miahomeai.mobile';
+          let key;
+          let bad = false;
+          if (!keyId || !issuer) {
+            console.error('Identifier secret: ' + (!identifiers ? 'missing' : 'incorrect format'));
+            bad = true;
+          } else {
+            console.log('Identifier secret: valid format');
+          }
+          if (!supplied) {
+            console.error('Private key secret: missing');
+            bad = true;
+          } else {
+            try {
+              if (supplied.includes('-----BEGIN PRIVATE KEY-----')) {
+                key = crypto.createPrivateKey(supplied);
+              } else {
+                const bytes = Buffer.from(supplied.replace(/\s/g, ''), 'base64');
+                const decoded = bytes.toString('utf8');
+                key = decoded.includes('-----BEGIN PRIVATE KEY-----')
+                  ? crypto.createPrivateKey(decoded)
+                  : crypto.createPrivateKey({key: bytes, format: 'der', type: 'pkcs8'});
+              }
+              if (key.asymmetricKeyType !== 'ec' || key.asymmetricKeyDetails?.namedCurve !== 'prime256v1') throw Error('Invalid key type');
+              console.log('Private key secret: valid Apple-style EC private key');
+            } catch {
+              console.error('Private key secret: ' + (/^[A-Z0-9]{10}$/.test(supplied) ? 'contains a key ID instead of a private key' : 'not a complete valid EC private key'));
+              bad = true;
+            }
+          }
+          if (bad) process.exit(1);
+          function b64(value) {
+            return Buffer.from(JSON.stringify(value)).toString('base64url');
+          }
+          async function main() {
+            const now = Math.floor(Date.now() / 1000);
+            const header = b64({alg: 'ES256', kid: keyId, typ: 'JWT'});
+            const payload = b64({iss: issuer, iat: now, exp: now + 300, aud: 'appstoreconnect-v1'});
+            const input = header + '.' + payload;
+            const sig = crypto.sign('sha256', Buffer.from(input), {
+              key,
+              dsaEncoding: 'ieee-p1363'
+            }).toString('base64url');
+            const token = input + '.' + sig;
+            const productId='com.miahomeai.mobile.credits3';
+            async function req(path,method='GET',data){
+              const r=await fetch('https://api.appstoreconnect.apple.com/'+path,{method,headers:{Authorization:'Bearer '+token,Accept:'application/json',...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{}),signal:AbortSignal.timeout(20000),redirect:'error'});
+              if(!r.ok){const e=Error(method+' '+path.split('/').slice(0,2).join('/')+' HTTP '+r.status);e.status=r.status;try{const b=await r.json();e.message+=' '+(b.errors||[]).map(x=>String(x.code||'').replace(/[^A-Z0-9_.-]/gi,'')).join(',');}catch{}throw e;}return r.json();
+            }
+            const link=(type,id)=>({data:{type,id}});
+            const app=(await req('v1/apps/'+appId+'?fields%5Bapps%5D=bundleId,name')).data;
+            if(app.id!==appId||app.attributes.bundleId!==bundleId)throw Error('Wrong app');
+            const listing=(await req('v1/apps/'+appId+'/appStoreVersions?limit=20')).data;
+            if(!listing.some(v=>v.attributes.platform==='IOS'&&v.attributes.versionString==='1.0'&&[v.attributes.appStoreState,v.attributes.appVersionState].includes('PREPARE_FOR_SUBMISSION')))throw Error('Expected unreleased app draft');
+            const all=await req('v1/apps/'+appId+'/inAppPurchasesV2?limit=200');
+            if(all.links?.next)throw Error('Unexpected pagination');
+            let p=all.data.find(x=>x.attributes.productId===productId);
+            if(!p)p=(await req('v2/inAppPurchases','POST',{data:{type:'inAppPurchases',attributes:{name:'Mia 3 Makeovers',productId,inAppPurchaseType:'CONSUMABLE',reviewNote:'One-time consumable pack of three AI makeover credits. No subscription. Purchase delivery must be verified by the Mia backend.'},relationships:{app:link('apps',appId)}}})).data;
+            if(p.attributes.productId!==productId||p.attributes.inAppPurchaseType!=='CONSUMABLE')throw Error('Product mismatch');
+            console.log('VERIFIED credit product ID: '+p.attributes.productId+' Apple resource: '+p.id+' state: '+p.attributes.state);
+            if(!['MISSING_METADATA','READY_TO_SUBMIT','DEVELOPER_ACTION_NEEDED','PREPARE_FOR_SUBMISSION'].includes(p.attributes.state))throw Error('Refusing non-draft product');
+            const id=encodeURIComponent(p.id);let failed=false;
+            try{
+              const versions=(await req('v2/inAppPurchases/'+id+'/versions')).data;
+              let v=versions.find(x=>x.attributes.state==='PREPARE_FOR_SUBMISSION');
+              if(!v&&versions.length===0)v=(await req('v1/inAppPurchaseVersions','POST',{data:{type:'inAppPurchaseVersions',relationships:{inAppPurchase:link('inAppPurchases',p.id)}}})).data;
+              if(!v)throw Error('No editable product metadata version');
+              let loc=(await req('v1/inAppPurchaseVersions/'+encodeURIComponent(v.id)+'/localizations')).data.find(x=>x.attributes.locale==='en-US');
+              if(!loc)loc=(await req('v2/inAppPurchaseLocalizations','POST',{data:{type:'inAppPurchaseLocalizations',attributes:{locale:'en-US',name:'3 Mia Makeovers',description:'Add three AI photo makeover credits.'},relationships:{version:link('inAppPurchaseVersions',v.id)}}})).data;
+              if(loc.attributes.name!=='3 Mia Makeovers'||loc.attributes.description!=='Add three AI photo makeover credits.')throw Error('Localization mismatch');
+              console.log('VERIFIED en-US product localization');
+            }catch(e){console.log('LOCALIZATION BLOCKER: '+e.message);failed=true;}
+            try{
+              let schedule;try{schedule=(await req('v2/inAppPurchases/'+id+'/iapPriceSchedule?include=baseTerritory')).data;}catch(e){if(e.status!==404)throw e;}
+              if(!schedule){
+                const points=(await req('v2/inAppPurchases/'+id+'/pricePoints?filter%5Bterritory%5D=USA&include=territory&limit=200')).data;
+                const point=points.find(x=>Number(x.attributes.customerPrice)===4.99&&x.relationships?.territory?.data?.id==='USA');
+                if(!point)throw Error('Exact USD price point not found');
+                const placeholder='$'+'{price1}';
+                schedule=(await req('v1/inAppPurchasePriceSchedules','POST',{data:{type:'inAppPurchasePriceSchedules',relationships:{inAppPurchase:link('inAppPurchases',p.id),baseTerritory:link('territories','USA'),manualPrices:{data:[{type:'inAppPurchasePrices',id:placeholder}]}}},included:[{type:'inAppPurchasePrices',id:placeholder,attributes:{startDate:null},relationships:{inAppPurchasePricePoint:link('inAppPurchasePricePoints',point.id)}}]})).data;
+              }
+              const read=await req('v1/inAppPurchasePriceSchedules/'+encodeURIComponent(schedule.id)+'/manualPrices?filter%5Bterritory%5D=USA&include=inAppPurchasePricePoint');
+              const current=read.data.find(x=>!x.attributes.startDate&&!x.attributes.endDate);
+              const point=read.included?.find(x=>x.id===current?.relationships?.inAppPurchasePricePoint?.data?.id);
+              if(Number(point?.attributes?.customerPrice)!==4.99)throw Error('Could not verify initial USD price; no existing price overwritten');
+              console.log('VERIFIED US price: $4.99');
+            }catch(e){console.log('PRICE BLOCKER: '+e.message);failed=true;}
+            console.log('Draft only; no review submission, tax category, release or charging enabled.');
+            if(failed)process.exitCode=1;
+          }
+          main().catch(e=>{console.error('DRAFT BLOCKER: '+String(e.message).slice(0,200));process.exitCode=1;});
+          NODE
