@@ -1,0 +1,11 @@
+import {PGlite} from '@electric-sql/pglite';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+const db=new PGlite();
+const a='00000000-0000-4000-8000-000000000001',b='00000000-0000-4000-8000-000000000002';
+await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create table auth.users(id uuid primary key);insert into auth.users values ('${a}'),('${b}');create table mia_account_deletion_requests(user_id uuid);create table mia_credit_accounts(user_id uuid primary key, paid_credits int not null default 0);grant select,insert,update on mia_credit_accounts to service_role;grant select on mia_account_deletion_requests to service_role;`);
+await db.exec(fs.readFileSync(new URL('./apple-sandbox-only.sql',import.meta.url),'utf8'));
+const buy=async(user=a,env='Sandbox',id='1')=>(await db.query('select mia_grant_apple_test_credits($1,$2,$3) as result',[user,env,id])).rows[0].result;
+await db.exec('set role authenticated');await assert.rejects(buy(),/permission denied/);
+await db.exec('set role service_role');assert.equal(await buy(),'sandbox_granted');assert.equal(await buy(),'already_recorded');await assert.rejects(buy(b),/not assignable/);await assert.rejects(buy(a,'Production'),/Invalid purchase/);
+await db.exec(`reset role;insert into mia_account_deletion_requests values ('${a}');set role service_role;`);await assert.rejects(buy(a,'Sandbox','2'),/deletion pending/);assert.deepEqual((await db.query('select paid_credits from mia_credit_accounts')).rows,[{paid_credits:3}]);console.log('All database checks passed');await db.close();
