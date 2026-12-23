@@ -1,11 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {PRODUCT,sandboxReady,sandboxPurchaseAllowed,requestOptions,redeemSandboxPurchase} from '../applePurchase.mjs';
+import {PRODUCT,sandboxPurchaseAllowed,authorizeTestPurchase,requestOptions,redeemSandboxPurchase} from '../applePurchase.mjs';
 const id='12345678-1234-4234-9234-123456789abc';
 const p={id:'1',store:'apple',productId:PRODUCT,purchaseState:'purchased',quantity:1,environmentIOS:'Sandbox',appAccountToken:id,purchaseToken:'abc.def.ghi'};
 const response={environment:'Sandbox',status:'sandbox_granted',credits_granted:3,finish_transaction:true};
 function args(overrides={}){let finished=0;return {input:{purchase:p,accountId:id,getSession:async()=>({user:{id},access_token:'token'}),redeem:async()=>response,finish:async()=>{finished++},...overrides},finished:()=>finished};}
-test('requires sandbox server and app transaction',()=>{let t={environment:'Sandbox',bundleId:'com.miahomeai.mobile'};assert.equal(sandboxReady({sandbox_enabled:true},t),true);assert.equal(sandboxReady({},t),false);assert.equal(sandboxReady({sandbox_enabled:true},{...t,environment:'Production'}),false);assert.equal(sandboxReady({sandbox_enabled:true},{...t,bundleId:'other'}),false);});
 test('purchase request ties to account without auto-finish',()=>{const a=requestOptions(id);assert.equal(a.request.apple.appAccountToken,id);assert.equal(a.request.apple.andDangerouslyFinishTransactionAutomatically,false);assert.throws(()=>requestOptions('bad'));});
 test('confirmed sandbox transaction is finished',async()=>{const a=args();await redeemSandboxPurchase(a.input);assert.equal(a.finished(),1);});
 test('idempotent replay is finished',async()=>{const a=args({redeem:async()=>({...response,status:'already_recorded',credits_granted:0})});await redeemSandboxPurchase(a.input);assert.equal(a.finished(),1);});
@@ -14,15 +13,22 @@ test('wrong session cannot redeem',async()=>{const a=args({getSession:async()=>(
 test('backend failure leaves pending',async()=>{const a=args({redeem:async()=>{throw Error('offline')}});await assert.rejects(redeemSandboxPurchase(a.input));assert.equal(a.finished(),0);});
 test('missing credits or unexpected acknowledgment rejected',async()=>{for(const patch of [{credits_granted:0},{environment:'Production'},{finish_transaction:false},{status:'unknown'}]){const a=args({redeem:async()=>({...response,...patch})});await assert.rejects(redeemSandboxPurchase(a.input));assert.equal(a.finished(),0);}});
 
-test('private TestFlight fallback requires explicit confirmation and sandbox server',()=>{
- const base={status:{sandbox_enabled:true},privateBuild:true,installation:null};
- assert.equal(sandboxPurchaseAllowed(base),false);
- assert.equal(sandboxPurchaseAllowed({...base,confirmedTestFlight:true}),true);
- assert.equal(sandboxPurchaseAllowed({...base,confirmedTestFlight:true,privateBuild:false}),false);
- assert.equal(sandboxPurchaseAllowed({...base,confirmedTestFlight:true,status:{sandbox_enabled:false}}),false);
- for(const installation of [{environment:'Production',bundleId:'com.miahomeai.mobile'},{environment:'Sandbox',bundleId:'other'},{}])
+test('local sandbox receipt allows only the private enabled test build',()=>{
+ const base={status:{sandbox_enabled:true},privateBuild:true,installation:{marker:'SandboxReceipt',bundleId:'com.miahomeai.mobile'}};
+ assert.equal(sandboxPurchaseAllowed(base),true);
+ assert.equal(sandboxPurchaseAllowed({...base,privateBuild:false}),false);
+ assert.equal(sandboxPurchaseAllowed({...base,status:{sandbox_enabled:false}}),false);
+ for(const installation of [null,{}, {marker:'ProductionReceipt',bundleId:'com.miahomeai.mobile'}, {marker:'UnexpectedReceipt',bundleId:'com.miahomeai.mobile'}, {marker:'SandboxReceipt',bundleId:'other'}])
    assert.equal(sandboxPurchaseAllowed({...base,installation,confirmedTestFlight:true}),false);
- assert.equal(sandboxPurchaseAllowed({...base,installation:{environment:'Sandbox',bundleId:'com.miahomeai.mobile'}}),true);
+});
+test('missing receipt requires explicit confirmation without Apple installation authentication',async()=>{
+ const base={status:{sandbox_enabled:true},privateBuild:true,installation:{marker:'MissingReceipt',bundleId:'com.miahomeai.mobile'}};
+ assert.equal(sandboxPurchaseAllowed(base),false);
+ assert.equal(await authorizeTestPurchase({...base,confirmTestFlight:async()=>true}),true);
+ assert.equal(await authorizeTestPurchase({...base,confirmTestFlight:async()=>false}),false);
+ assert.equal(await authorizeTestPurchase({...base,installation:{...base.installation,marker:'SandboxReceipt'},confirmTestFlight:async()=>assert.fail('unnecessary prompt')}),true);
+ for(const patch of [{installation:null},{installation:{...base.installation,marker:'ProductionReceipt'}},{privateBuild:false},{status:{}}])
+   await assert.rejects(authorizeTestPurchase({...base,...patch,confirmTestFlight:async()=>assert.fail('prompted for ineligible install')}),/not eligible/);
 });
 
 import {purchaseFailureMessage,purchaseResults} from '../applePurchase.mjs';
@@ -36,4 +42,11 @@ test('accept direct transaction and array results, not empty response',()=>{
  assert.deepEqual(purchaseResults(p),[p]);
  assert.deepEqual(purchaseResults([null,p,{}]),[p]);
  assert.deepEqual(purchaseResults(null),[]);
+});
+
+import {readFileSync} from 'node:fs';
+test('native purchase path never calls app installation authentication',()=>{
+ const source=readFileSync(new URL('../CreditPack.ios.js',import.meta.url),'utf8');
+ assert.match(source,/verification\?\.localInstallationHint\(\)/);
+ assert.doesNotMatch(source,/verifyInstallation\(|getAppTransactionIOS\(|refreshReceiptIOS\(/);
 });
