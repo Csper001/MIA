@@ -41,7 +41,7 @@ def verify_purchase(signed_transaction, *, verifier, account_id, environment):
     try:
         account = UUID(str(account_id))
         try:
-            tx = verifier.verify_and_decode_signed_transaction(signed_transaction)
+            tx = verifier.verify_and_decode_transaction(signed_transaction)
         except Exception as exc:
             # Fixed status names only, never log the signed payload or exception text.
             status = getattr(getattr(exc, "status", None), "name", None)
