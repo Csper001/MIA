@@ -18,6 +18,7 @@ import stripe
 import httpx
 from openai import AsyncOpenAI
 from PIL import Image, ImageOps
+from apple_production import production_apple_router, log_verifier_readiness
 
 load_dotenv()
 ROOT = Path(__file__).parent
@@ -45,6 +46,7 @@ async def lifespan(_app):
         os.getenv("MIA_CREATIVE_PHOTOS_ENABLED") == "true",
         os.getenv("MIA_DURABLE_LIMITS_ENABLED") == "true",
     )
+    log_verifier_readiness()
     yield
 
 
@@ -361,6 +363,10 @@ async def pending_deletion(customer):
         raise HTTPException(503, "Account deletion status unavailable.")
     rows = response.json()
     return rows[0]["requested_at"] if rows else None
+
+
+app.include_router(production_apple_router(verified_customer=verified_customer,
+    credit_rpc=credit_rpc, pending_deletion=pending_deletion))
 
 
 @app.get("/api/account/deletion")
