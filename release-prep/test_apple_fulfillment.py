@@ -8,13 +8,13 @@ from apple_fulfillment import redeem_sandbox, FulfillmentUnavailable
 class SandboxRedemptionTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.user = uuid4()
-        self.verifier = Mock()
+        self.verifier = Mock(spec=["verify_and_decode_transaction"])
         self.tx = SimpleNamespace(
             bundleId=BUNDLE_ID, productId=PRODUCT_ID, environment="Sandbox",
             type="Consumable", inAppOwnershipType="PURCHASED", quantity=1,
             revocationDate=None, appAccountToken=str(self.user), transactionId="1234",
         )
-        self.verifier.verify_and_decode_signed_transaction.return_value = self.tx
+        self.verifier.verify_and_decode_transaction.return_value = self.tx
         self.rpc = AsyncMock(return_value="sandbox_granted")
 
     async def redeem(self):
@@ -47,7 +47,7 @@ class SandboxRedemptionTests(unittest.IsolatedAsyncioTestCase):
         self.rpc.assert_not_awaited()
 
     async def test_forged_signature_rejected(self):
-        self.verifier.verify_and_decode_signed_transaction.side_effect = ValueError("bad")
+        self.verifier.verify_and_decode_transaction.side_effect = ValueError("bad")
         with self.assertRaises(InvalidPurchase):
             await self.redeem()
         self.rpc.assert_not_awaited()
