@@ -6,6 +6,9 @@ Never accept a verifier or decoded transaction from a client.
 """
 from dataclasses import dataclass
 from uuid import UUID
+import logging
+
+logger = logging.getLogger(__name__)
 
 BUNDLE_ID = "com.miahomeai.mobile"
 PRODUCT_ID = "com.miahomeai.mobile.credits3"
@@ -37,25 +40,46 @@ def verify_purchase(signed_transaction, *, verifier, account_id, environment):
         raise InvalidPurchase("Invalid transaction")
     try:
         account = UUID(str(account_id))
-        tx = verifier.verify_and_decode_signed_transaction(signed_transaction)
-        token = UUID(str(tx.appAccountToken))
-        if (
-            tx.bundleId != BUNDLE_ID or tx.productId != PRODUCT_ID
-            or _value(tx.environment) != environment
-            or _value(tx.type) != "Consumable"
-            or _value(tx.inAppOwnershipType) != "PURCHASED"
-            or type(tx.quantity) is not int or tx.quantity != 1
-            or tx.revocationDate is not None or token != account
-            or not isinstance(tx.transactionId, str)
-            or not tx.transactionId.isascii() or not tx.transactionId.isdigit()
-            or not 1 <= len(tx.transactionId) <= 64
-        ):
+        try:
+            tx = verifier.verify_and_decode_signed_transaction(signed_transaction)
+        except Exception as exc:
+            # Fixed status names only, never log the signed payload or exception text.
+            status = getattr(getattr(exc, "status", None), "name", None)
+            if status not in ("OK", "VERIFICATION_FAILURE", "RETRYABLE_VERIFICATION_FAILURE",
+                              "INVALID_APP_IDENTIFIER", "INVALID_ENVIRONMENT",
+                              "INVALID_CHAIN_LENGTH", "INVALID_CERTIFICATE",
+                              "INVALID_CHAIN", "INVALID_JWT"):
+                status = "OTHER"
+            logger.warning("Apple sandbox verification: signature check failed (%s)", status)
+            raise
+        try:
+            token = UUID(str(tx.appAccountToken))
+        except (ValueError, AttributeError, TypeError):
+            logger.warning("Apple sandbox verification: missing or invalid app account token")
+            raise
+        checks = (
+            ("bundle", tx.bundleId == BUNDLE_ID),
+            ("product", tx.productId == PRODUCT_ID),
+            ("environment", _value(tx.environment) == environment),
+            ("type", _value(tx.type) == "Consumable"),
+            ("ownership", _value(tx.inAppOwnershipType) == "PURCHASED"),
+            ("quantity", type(tx.quantity) is int and tx.quantity == 1),
+            ("revocation", tx.revocationDate is None),
+            ("account", token == account),
+            ("transaction_id", isinstance(tx.transactionId, str)
+                and tx.transactionId.isascii() and tx.transactionId.isdigit()
+                and 1 <= len(tx.transactionId) <= 64),
+        )
+        failed = [name for name, passed in checks if not passed]
+        if failed:
+            logger.warning("Apple sandbox verification: rejected fields %s", ",".join(failed))
             raise InvalidPurchase("Transaction not eligible")
         return VerifiedPurchase(tx.transactionId, account, environment, CREDITS)
     except InvalidPurchase:
         raise
     except Exception:
         # Never expose signed payload, verifier error contents, or account IDs.
+        logger.warning("Apple sandbox verification: transaction could not be decoded or validated")
         raise InvalidPurchase("Unable to verify transaction") from None
 
 def build_verifier(*, root_certificates, environment):
