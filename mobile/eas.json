@@ -84,6 +84,19 @@
         "simulator": false,
         "image": "latest"
       }
+    },
+    "apple-device-setup": {
+      "extends": "apple-sandbox",
+      "distribution": "internal",
+      "channel": "apple-device-setup",
+      "env": {
+        "EXPO_PUBLIC_APPLE_SANDBOX_IAP": "false",
+        "EXPO_PUBLIC_NATIVE_GENERATION_ENABLED": "false",
+        "EXPO_PUBLIC_MOBILE_AUTH_ENABLED": "false",
+        "EXPO_PUBLIC_PUBLIC_ACCOUNTS_ENABLED": "false",
+        "EXPO_PUBLIC_ACCOUNT_DELETION_ENABLED": "false",
+        "EXPO_PUBLIC_CREATIVE_PHOTOS_ENABLED": "false"
+      }
     }
   },
   "submit": {
