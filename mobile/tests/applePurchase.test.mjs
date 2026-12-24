@@ -50,3 +50,32 @@ test('native purchase path never calls app installation authentication',()=>{
  assert.match(source,/verification\?\.localInstallationHint\(\)/);
  assert.doesNotMatch(source,/verifyInstallation\(|getAppTransactionIOS\(|refreshReceiptIOS\(/);
 });
+
+
+import {redeemApplePurchase, releasePurchaseMode, belongsToPurchaseMode} from '../applePurchase.mjs';
+test('only explicit mutually exclusive server modes authorize release purchases',()=>{
+ assert.equal(releasePurchaseMode({production_enabled:true,review_enabled:false,purchase_environment:'Production'}),'production');
+ assert.equal(releasePurchaseMode({production_enabled:false,review_enabled:true,purchase_environment:'Sandbox'}),'review');
+ for(const status of [null,{}, {production_enabled:true}, {production_enabled:true,review_enabled:true,purchase_environment:'Production'}, {production_enabled:true,purchase_environment:'Sandbox'}, {review_enabled:true,purchase_environment:'Production'}])
+   assert.equal(releasePurchaseMode(status),null);
+});
+for(const [mode,environment,status] of [['production','Production','production_granted'],['review','Sandbox','review_granted']]){
+ test(mode+' grants and idempotent replays finish only after confirmation',async()=>{
+   for(const [ack,credits] of [[status,3],['already_recorded',0]]){
+     const a=args({purchase:{...p,environmentIOS:environment},mode,redeem:async()=>({environment,status:ack,credits_granted:credits,finish_transaction:true})});
+     await redeemApplePurchase(a.input);assert.equal(a.finished(),1);
+   }
+ });
+ test(mode+' rejects a wrong environment, wrong account or invalid grant',async()=>{
+   const valid={...p,environmentIOS:environment};
+   for(const patch of [{environmentIOS:environment==='Sandbox'?'Production':'Sandbox'},{appAccountToken:'other'},{productId:'other'}]){
+     assert.equal(belongsToPurchaseMode({...valid,...patch},id,mode),false);
+     const a=args({purchase:{...valid,...patch},mode,redeem:async()=>assert.fail('called backend')});
+     await assert.rejects(redeemApplePurchase(a.input));assert.equal(a.finished(),0);
+   }
+   for(const patch of [{environment:environment==='Sandbox'?'Production':'Sandbox'},{status:'sandbox_granted'},{credits_granted:0},{finish_transaction:false}]){
+     const a=args({purchase:valid,mode,redeem:async()=>({environment,status,credits_granted:3,finish_transaction:true,...patch})});
+     await assert.rejects(redeemApplePurchase(a.input));assert.equal(a.finished(),0);
+   }
+ });
+}
