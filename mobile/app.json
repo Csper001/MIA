@@ -1,13 +1,13 @@
 {
   "expo": {
-    "name": "Mia Home AI",
+    "name": "Mia Device Setup",
     "slug": "mia-home-ai",
     "version": "1.0",
     "orientation": "portrait",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.miahomeai.mobile",
-      "buildNumber": "25"
+      "bundleIdentifier": "com.miahomeai.mobile.devicesetup",
+      "buildNumber": "1"
     },
     "plugins": [
       [
@@ -19,7 +19,7 @@
       "expo-secure-store",
       "expo-iap"
     ],
-    "scheme": "com.miahomeai.mobile",
+    "scheme": "com.miahomeai.mobile.devicesetup",
     "owner": "csper001s-team",
     "extra": {
       "eas": {
@@ -30,7 +30,8 @@
       "policy": "fingerprint"
     },
     "updates": {
-      "url": "https://u.expo.dev/49bc588f-d1f2-4abb-8d9f-955429909369"
+      "url": "https://u.expo.dev/49bc588f-d1f2-4abb-8d9f-955429909369",
+      "enabled": false
     },
     "icon": "./assets/app-icon.png"
   }
