@@ -717,7 +717,7 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test, pr
             kind = await credit_rpc("mia_reserve_credit", {"p_user_id":customer["user_id"],"p_request_id":request_id})
             if kind == "insufficient":
                 raise HTTPException(402,"You have used your available makeovers.")
-            if kind not in ("free","paid"):
+            if kind not in ("free","paid","review"):
                 raise HTTPException(503,"Could not reserve a makeover credit.")
             reserved = True
         await claim_durable_attempt("makeover")
@@ -818,3 +818,4 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test, pr
             await asyncio.shield(cleanup_task)
         except asyncio.CancelledError:
             logger.warning("Client disconnected; credit cleanup continues request_id=%s", request_id)
+
