@@ -1,16 +1,15 @@
 import React,{useEffect,useState,useRef} from 'react';
-import {View,Text,TextInput,StyleSheet,Image,Alert,Linking,Pressable} from 'react-native';
+import {View,Text,TextInput,StyleSheet,Alert,Linking,Pressable} from 'react-native';
 import {authClient,sendLink,mobileAuthEnabled,publicAccountsEnabled,registerAccount} from './auth';
 import {getTestSession} from './testSession';
-import {miaGet,savedImageSource,requestAccountDeletion} from './miaApi';
+import {miaGet,requestAccountDeletion} from './miaApi';
 import CreditPack from './CreditPack';
-import {prepareSavedRendering} from './refinement';
 const deletionEnabled=publicAccountsEnabled&&process.env.EXPO_PUBLIC_ACCOUNT_DELETION_ENABLED==='true';
-export default function Account({accountId,onRefine,designBusy=false,privacyControls=null}){
- const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[session,setSession]=useState(null),[status,setStatus]=useState(''),[images,setImages]=useState([]),[busy,setBusy]=useState(false),[credits,setCredits]=useState(null),[newPassword,setNewPassword]=useState(''),[deletion,setDeletion]=useState(null);
+export default function Account({accountId,onOpenGallery,designBusy=false,privacyControls=null}){
+ const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[session,setSession]=useState(null),[status,setStatus]=useState(''),[busy,setBusy]=useState(false),[credits,setCredits]=useState(null),[newPassword,setNewPassword]=useState(''),[deletion,setDeletion]=useState(null);
  const [acceptedTerms,setAcceptedTerms]=useState(false);
- const [mode,setMode]=useState('signin'),[showPassword,setShowPassword]=useState(false),[passwordSettings,setPasswordSettings]=useState(false);
- const mounted=useRef(false),opening=useRef(false);
+ const [mode,setMode]=useState('signin'),[showPassword,setShowPassword]=useState(false),[passwordSettings,setPasswordSettings]=useState(false),[settingsOpen,setSettingsOpen]=useState(false);
+ const mounted=useRef(false);
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
  useEffect(()=>{
   if(!accountId)return;
@@ -19,19 +18,10 @@ export default function Account({accountId,onRefine,designBusy=false,privacyCont
    if(!s||s.user.id!==accountId)throw Error('Sign in again.');
    if(active)setSession(s);
    if(deletionEnabled){try{const d=await miaGet('/api/account/deletion',s.access_token);if(active)setDeletion(d);}catch{if(active)setDeletion(null);}}
-   const data=await miaGet('/api/makeovers',s.access_token);
-   if(active)setImages(data.makeovers);
    if(publicAccountsEnabled){try{const balance=await miaGet('/api/credits',s.access_token);if(active)setCredits(balance);}catch{if(active)setCredits(null);}}
-  }).catch(()=>{if(active)setStatus('Could not restore account or gallery. Try signing in again.');});
+  }).catch(()=>{if(active)setStatus('Could not restore account. Try signing in again.');});
   return()=>{active=false;};
  },[accountId]);
- async function refine(id){
-  if(opening.current||busy||designBusy||!onRefine)return;
-  opening.current=true;setBusy(true);setStatus('Opening saved design…');
-  try{const s=await getTestSession();if(!s||s.user.id!==accountId)throw Error('Sign in again.');const asset=await prepareSavedRendering(savedImageSource(id,s.access_token));const current=await getTestSession();if(!current||current.user.id!==accountId)throw Error('Sign in again.');if(mounted.current)onRefine({id,photo:asset.uri,asset});}
-  catch(e){if(mounted.current)setStatus(e.message||'Could not open saved design.');}
-  finally{opening.current=false;if(mounted.current)setBusy(false);}
- }
  async function run(fn){if(busy)return;setBusy(true);setStatus('');try{await fn();}catch(e){setStatus(e.message||'Request failed.');}finally{if(mounted.current)setBusy(false);}}
  function confirmDeletion(){
   if(!deletion||deletion.requested_at||!Number.isInteger(deletion.processing_days)||busy)return;
@@ -77,29 +67,32 @@ export default function Account({accountId,onRefine,designBusy=false,privacyCont
  return <View style={styles.page}>
   {sandbox&&<View style={styles.testNotice}><Text style={styles.testText}>Payment test · No real charges or image generation. Use a separate test account.</Text></View>}
   {accountId?<>
-   <View style={styles.card}>
+   <View style={styles.intro}>
     <Text style={styles.heading}>Your account</Text>
-    <Text style={styles.muted}>Signed in as</Text>
-    {session?.user?.email&&<Text accessibilityLabel="Signed-in email" style={styles.email}>{session.user.email}</Text>}
+    {session?.user?.email&&<Text accessibilityLabel="Signed-in email" style={styles.muted}>{session.user.email}</Text>}
    </View>
    {publicAccountsEnabled&&<View style={styles.card}>
-    <Text style={styles.sectionTitle}>Makeover credits</Text>
-    <Text accessibilityLiveRegion="polite" style={styles.email}>{credits&&Number.isInteger(credits.free_credits)&&Number.isInteger(credits.paid_credits)?`${credits.free_credits+credits.paid_credits} makeovers remaining (${credits.free_credits} free)`:'Credit balance unavailable'}</Text>
-    <Action secondary disabled={busy||!session} title="Refresh credit balance" onPress={()=>run(refreshCredits)}/>
+    <View style={styles.balanceHeader}>
+     <Text style={styles.sectionTitle}>Makeover credits</Text>
+     <Pressable accessibilityRole="button" accessibilityLabel="Refresh credit balance" disabled={busy||!session} onPress={()=>run(refreshCredits)} style={styles.inlineAction}><Text style={styles.link}>Refresh</Text></Pressable>
+    </View>
+    {credits&&Number.isInteger(credits.free_credits)&&Number.isInteger(credits.paid_credits)?<View>
+     <Text accessibilityLiveRegion="polite" style={styles.balance}>{credits.free_credits+credits.paid_credits}</Text>
+     <Text style={styles.muted}>Makeovers available · {credits.free_credits} free</Text>
+    </View>:<Text accessibilityLiveRegion="polite" style={styles.muted}>Credit balance unavailable</Text>}
     <CreditPack accountId={accountId} onCreditsChanged={refreshCredits} disabled={busy||designBusy||!session||(deletionEnabled&&!deletion)||Boolean(deletion?.requested_at)}/>
    </View>}
-   {privacyControls}
+   {!!status&&<Text accessibilityLiveRegion="polite" style={styles.message}>{status}</Text>}
    <View style={styles.card}>
-    <Text style={styles.sectionTitle}>Saved designs</Text>
-    <Action secondary disabled={busy||!session} title="Refresh saved designs" onPress={()=>run(async()=>{const s=await getTestSession();if(!s||s.user.id!==accountId)throw Error('Sign in again.');const data=await miaGet('/api/makeovers',s.access_token);setSession(s);setImages(data.makeovers);})}/>
-    {session&&images.map(item=><View key={item.request_id} style={styles.design}>
-     <Image source={savedImageSource(item.request_id,session.access_token)} style={styles.image} resizeMode="contain"/>
-     <Text style={styles.muted}>{new Date(item.created_at).toLocaleDateString()}</Text>
-     {onRefine&&<Action secondary title="Refine this design" disabled={busy||designBusy} onPress={()=>refine(item.request_id)}/>}
-    </View>)}
+    <Pressable accessibilityRole="button" onPress={onOpenGallery} disabled={busy||designBusy} style={styles.settingRow}>
+     <Text style={styles.sectionTitle}>Image library</Text><Text style={styles.link}>Open →</Text>
+    </Pressable>
    </View>
    <View style={styles.card}>
-    <Text style={styles.sectionTitle}>Account settings</Text>
+    <Pressable accessibilityRole="button" accessibilityState={{expanded:settingsOpen}} disabled={busy} onPress={()=>setSettingsOpen(v=>!v)} style={styles.settingRow}>
+     <Text style={styles.sectionTitle}>Account settings</Text><Text style={styles.link}>{settingsOpen?'−':'+'}</Text>
+    </Pressable>
+    {settingsOpen&&<>
     <Pressable accessibilityRole="button" accessibilityState={{expanded:passwordSettings}} disabled={busy} onPress={()=>{setPasswordSettings(v=>!v);setNewPassword('');}} style={styles.settingRow}>
      <Text style={styles.link}>Change password</Text><Text style={styles.link}>{passwordSettings?'−':'+'}</Text>
     </Pressable>
@@ -108,10 +101,12 @@ export default function Account({accountId,onRefine,designBusy=false,privacyCont
      <TextInput accessibilityLabel="New password" autoCapitalize="none" autoCorrect={false} secureTextEntry textContentType="newPassword" placeholder="At least 12 characters" placeholderTextColor="#69766C" value={newPassword} onChangeText={setNewPassword} style={styles.input}/>
      <Action disabled={busy||!session||newPassword.length<12} title="Save password" onPress={()=>run(async()=>{const current=await getTestSession();if(!current||current.user.id!==accountId)throw Error('Sign in again.');const {error}=await authClient.auth.updateUser({password:newPassword});setNewPassword('');if(error)throw Error('Unable to change password. Sign in again with a fresh email link and retry.');setPasswordSettings(false);setStatus('Password updated.');})}/>
     </>}
-    <Action secondary disabled={busy} title="Sign out" onPress={()=>run(async()=>{const {error}=await authClient.auth.signOut({scope:'local'});if(error)throw error;setSession(null);setImages([]);setCredits(null);setNewPassword('');setDeletion(null);setPasswordSettings(false);switchMode('signin');})}/>
+    <Action quiet disabled={busy} title="Sign out" onPress={()=>run(async()=>{const {error}=await authClient.auth.signOut({scope:'local'});if(error)throw error;setSession(null);setCredits(null);setNewPassword('');setDeletion(null);setPasswordSettings(false);setSettingsOpen(false);switchMode('signin');})}/>
     {deletionEnabled&&<>
-     {deletion?.requested_at?<Text accessibilityLiveRegion="polite" style={styles.muted}>Account deletion requested. Processing may take up to {deletion.processing_days} days.</Text>:<Action danger disabled={busy||!session||!deletion} title="Delete account" onPress={confirmDeletion}/>}
+     {deletion?.requested_at?<Text accessibilityLiveRegion="polite" style={styles.muted}>Account deletion requested. Processing may take up to {deletion.processing_days} days.</Text>:<Action quiet danger disabled={busy||!session||!deletion} title="Delete account" onPress={confirmDeletion}/>}
      {!deletion&&<Text style={styles.muted}>Deletion status is temporarily unavailable. Reopen Account to retry.</Text>}
+    </>}
+    {privacyControls}
     </>}
    </View>
   </>:<>
@@ -151,21 +146,20 @@ export default function Account({accountId,onRefine,designBusy=false,privacyCont
    </View>
    {!publicAccountsEnabled&&!recovering&&authReady&&<Text style={styles.muted}>Existing private beta accounts only.</Text>}
   </>}
-  {accountId&&!!status&&<Text accessibilityLiveRegion="polite" style={styles.message}>{status}</Text>}
-  {!privacyControls&&<Pressable accessibilityRole="link" style={styles.centerLink} onPress={()=>openLegal('privacy')}><Text style={styles.legalLink}>Privacy & support</Text></Pressable>}
+  {(!privacyControls||!settingsOpen)&&<Pressable accessibilityRole="link" style={styles.centerLink} onPress={()=>openLegal('privacy')}><Text style={styles.legalLink}>Privacy & support</Text></Pressable>}
  </View>;
 }
-function Action({title,onPress,disabled=false,secondary=false,danger=false}){
- return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={[styles.action,secondary&&styles.secondary,danger&&styles.danger,disabled&&styles.disabled]}><Text style={[styles.actionText,secondary&&styles.secondaryText,danger&&styles.dangerText,disabled&&styles.disabledText]}>{title}</Text></Pressable>;
+function Action({title,onPress,disabled=false,secondary=false,danger=false,quiet=false}){
+ return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={[styles.action,secondary&&styles.secondary,danger&&styles.danger,quiet&&styles.quiet,disabled&&styles.disabled]}><Text style={[styles.actionText,(secondary||quiet)&&styles.secondaryText,danger&&styles.dangerText,disabled&&styles.disabledText]}>{title}</Text></Pressable>;
 }
 const styles=StyleSheet.create({
- page:{gap:16,paddingTop:4,paddingBottom:8},
+ page:{gap:14,paddingTop:4,paddingBottom:8},
  intro:{gap:6,paddingVertical:4},
  heading:{fontSize:29,lineHeight:35,fontWeight:'700',color:'#25382C'},
  sectionTitle:{fontSize:19,fontWeight:'700',color:'#25382C'},
  muted:{fontSize:14,lineHeight:20,color:'#59675A'},
  email:{fontSize:16,fontWeight:'600',color:'#34473A'},
- card:{backgroundColor:'#FFF',borderWidth:1,borderColor:'#E4E5DD',borderRadius:20,padding:18,gap:12},
+ card:{backgroundColor:'#FFF',borderWidth:1,borderColor:'#E4E5DD',borderRadius:18,padding:16,gap:10},
  tabs:{flexDirection:'row',backgroundColor:'#E8EDE6',padding:4,borderRadius:14,gap:4},
  tab:{flex:1,alignItems:'center',justifyContent:'center',minHeight:46,borderRadius:11,padding:8},
  tabActive:{backgroundColor:'#34473A'},
@@ -181,6 +175,7 @@ const styles=StyleSheet.create({
  secondary:{backgroundColor:'#E8EDE6'},
  secondaryText:{color:'#34473A'},
  danger:{backgroundColor:'#F9EDEA'},
+ quiet:{backgroundColor:'transparent',alignItems:'flex-start',paddingHorizontal:0,minHeight:44,paddingVertical:8},
  dangerText:{color:'#A42D2D'},
  disabled:{backgroundColor:'#E5E9E3'},
  disabledText:{color:'#68756A'},
@@ -197,5 +192,8 @@ const styles=StyleSheet.create({
  testNotice:{backgroundColor:'#F5EADB',borderRadius:12,padding:12},
  testText:{fontSize:13,lineHeight:19,color:'#834711'},
  settingRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',minHeight:44},
- design:{gap:8},image:{width:'100%',height:230,borderRadius:14}
+ balanceHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap'},
+ balance:{fontSize:46,lineHeight:54,fontWeight:'700',color:'#25382C',letterSpacing:-2},
+ inlineAction:{minHeight:44,justifyContent:'center',paddingHorizontal:6}
 });
+

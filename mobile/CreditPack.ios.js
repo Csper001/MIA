@@ -102,10 +102,7 @@ function SandboxPack({accountId,disabled,onCreditsChanged}){
         const before=updateCount;
         const result=await requestPurchase(requestOptions(accountId));
         const purchases=purchaseResults(result);
-        for(const p of purchases){
-          if(belongsToPurchaseMode(p,accountId,expected))await deliver(p);
-          else set(setMessage,'Apple returned a purchase for another account or environment. Contact support before trying again.');
-        }
+        for(const p of purchases)await deliver(p);
         if(!purchases.length&&before===updateCount&&!storeError)set(setMessage,'Apple returned no completed transaction (no-transaction). If no purchase sheet appeared, check Media & Purchases.');
       }catch(e){set(setMessage,['This installation is not eligible for a TestFlight purchase.','Sign in again.','Payment test server could not be reached.','Payment test server is not enabled.'].includes(e.message)?e.message:storeError||purchaseFailureMessage(e));}
       finally{requesting=false;set(setBusy,processing);}
@@ -229,10 +226,10 @@ function ReleasePack({accountId,disabled,onCreditsChanged}){
     <Text style={styles.title}>3 additional makeovers</Text>
     <Text style={styles.note}>{mode==='review'?'Review sandbox · No charge':'One-time purchase · No subscription'}</Text>
     <Pressable accessibilityRole="button" accessibilityState={{disabled:disabled||busy||!price}} disabled={disabled||busy||!price} style={[styles.buy,(disabled||busy||!price)&&styles.disabled]} onPress={()=>control.current?.buy()}>
-      <Text style={styles.buyText}>{busy?'Checking Apple…':price?(mode==='review'?'Test purchase · ':'Buy credits · ')+price:'Purchase unavailable'}</Text>
+      <Text style={styles.buyText}>{busy?'Checking Apple…':price?(mode==='review'?'Test purchase · ':'Buy 3 credits · ')+price:'Purchase unavailable'}</Text>
     </Pressable>
     {!!message&&<Text accessibilityLiveRegion="polite" style={styles.note}>{message}</Text>}
-    <Pressable accessibilityRole="button" accessibilityState={{disabled:disabled||busy}} disabled={disabled||busy} style={styles.retry} onPress={()=>control.current?.retry()}><Text style={[styles.link,(disabled||busy)&&styles.dim]}>Retry pending purchases</Text></Pressable>
+    {!!message&&!message.includes('confirmed.')&&!message.includes('No unfinished')&&<Pressable accessibilityRole="button" accessibilityState={{disabled:disabled||busy}} disabled={disabled||busy} style={styles.retry} onPress={()=>control.current?.retry()}><Text style={[styles.link,(disabled||busy)&&styles.dim]}>Check pending purchases</Text></Pressable>}
   </View>;
 }
 
