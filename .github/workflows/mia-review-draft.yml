@@ -90,8 +90,10 @@ jobs:
             if (!['PREPARE_FOR_SUBMISSION','DEVELOPER_REJECTED','REJECTED','METADATA_REJECTED'].includes(state)) throw Error('Listing not in editable draft state');
             const reviewPath = 'appStoreVersions/' + encodeURIComponent(target.id) + '/appStoreReviewDetail';
             const review = await get(reviewPath);
-            if (!review.data?.id || review.data.type !== 'appStoreReviewDetails') throw Error('Existing review details not found');
-            const a = review.data.attributes;
+            if (review.data != null && (!review.data?.id || review.data.type !== 'appStoreReviewDetails')) throw Error('Unexpected review resource');
+            const creating = review.data == null;
+            const a = review.data?.attributes || {};
+            console.log('Saved review detail exists: ' + !creating);
             const changes = {};
             const blank = x => typeof x !== 'string' || !x.trim();
             if (blank(a.contactFirstName)) changes.contactFirstName = 'Chris';
@@ -102,17 +104,20 @@ jobs:
               'Eligible new accounts receive three introductory credits. The optional consumable in-app purchase provides three additional makeover credits. Account contains credit information and account settings, including account deletion.',
               'Please use non-sensitive test images during review.'
             ].join('\n\n');
+            // Never place the reviewer credentials or private contact details in the repository.
+            if (creating) changes.demoAccountRequired = true;
             let patchStatus = 'not needed';
             if (Object.keys(changes).length) {
-              const response = await fetch('https://api.appstoreconnect.apple.com/v1/appStoreReviewDetails/' + encodeURIComponent(review.data.id), {
-                method: 'PATCH',
+              const response = await fetch('https://api.appstoreconnect.apple.com/v1/appStoreReviewDetails' + (creating ? '' : '/' + encodeURIComponent(review.data.id)), {
+                method: creating ? 'POST' : 'PATCH',
                 headers: {Authorization: 'Bearer ' + token, Accept: 'application/json', 'Content-Type': 'application/json'},
-                body: JSON.stringify({data:{type:'appStoreReviewDetails',id:review.data.id,attributes:changes}}),
+                body: JSON.stringify({data:{type:'appStoreReviewDetails',attributes:changes,...(creating ? {relationships:{appStoreVersion:{data:{type:'appStoreVersions',id:target.id}}}} : {id:review.data.id})}}),
                 signal: AbortSignal.timeout(20000),
                 redirect:'error'
               });
               patchStatus = String(response.status);
-              console.log('Review detail PATCH status: ' + patchStatus);
+              console.log('Review detail ' + (creating ? 'CREATE' : 'PATCH') + ' status: ' + patchStatus);
+              if (!response.ok) { process.exitCode = 1; return; }
             }
             const saved = await get(reviewPath);
             const v = saved.data.attributes;
@@ -121,7 +126,7 @@ jobs:
             }
             console.log('REVIEW FIELD demoAccountRequired: ' + (v.demoAccountRequired === true));
             for (const [k,value] of Object.entries(changes)) console.log('REVIEW WRITE ' + k + ': ' + (v[k] === value ? 'verified' : 'not verified'));
-            if (patchStatus !== 'not needed' && patchStatus !== '200') process.exitCode = 1;
+            if (patchStatus !== 'not needed' && patchStatus !== '200' && patchStatus !== '201') process.exitCode = 1;
             if (Object.entries(changes).some(([k,value]) => v[k] !== value)) process.exitCode = 1;
             console.log('No submission, build selection, or release changes made.');
           }
