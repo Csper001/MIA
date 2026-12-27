@@ -18,6 +18,7 @@ import stripe
 import httpx
 from openai import AsyncOpenAI
 from PIL import Image, ImageOps
+from project_estimate import estimate_router
 from apple_production import production_apple_router, log_verifier_readiness
 
 load_dotenv()
@@ -73,6 +74,7 @@ async def mobile_test_cors(request, call_next):
     import re
     path = request.url.path
     allowed_method = (
+        request.headers.get("access-control-request-method", request.method) if re.fullmatch(r"/api/makeovers/[0-9a-fA-F-]{36}/estimate", path) and request.headers.get("access-control-request-method", request.method) in ("GET", "POST") else
         "POST" if path == MOBILE_TEST_PATH else
         "GET" if path == "/api/makeovers" or re.fullmatch(
             r"/api/makeovers/[0-9a-fA-F-]{36}", path
@@ -402,7 +404,7 @@ async def saved_makeovers(authorization: str | None = Header(default=None)):
         async with httpx.AsyncClient(timeout=12) as http:
             response = await http.get(url + "/rest/v1/mia_saved_makeovers",
                 params={"user_id": "eq." + customer["user_id"],
-                        "select": "request_id,created_at", "order": "created_at.desc", "limit": "20"},
+                        "select": "request_id,created_at,scope", "order": "created_at.desc", "limit": "20"},
                 headers={"apikey": key, "Authorization": "Bearer " + key})
     except httpx.HTTPError as exc:
         raise HTTPException(503, "Makeover history unavailable.") from exc
@@ -531,6 +533,15 @@ async def legal_pages():
 @app.get("/health")
 async def health():
     return {"ok": True, "api_configured": bool(os.getenv("OPENAI_API_KEY"))}
+
+
+app.include_router(estimate_router(
+    verified_customer=verified_customer, credit_config=credit_config,
+    pending_deletion=pending_deletion, deletion_processing_days=deletion_processing_days,
+    reserve_generation=reserve_generation, claim_durable_attempt=claim_durable_attempt,
+    release_generation=release_generation, client=client,
+    model=lambda: os.getenv("OPENAI_ESTIMATE_MODEL", "gpt-5-mini"),
+))
 
 
 @app.post("/api/advice")
@@ -759,7 +770,8 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test, pr
                 headers={"apikey": key, "Authorization": "Bearer " + key,
                          "Content-Type": "application/json", "Prefer": "return=minimal"},
                 json={"request_id": request_id, "user_id": customer["user_id"],
-                      "storage_path": storage_path})
+                      "storage_path": storage_path, "scope": scope,
+                      "design_brief": request if scope == "home" else None})
         if recorded.status_code >= 400:
             logger.error("Failed to record saved makeover request_id=%s status=%s", request_id, recorded.status_code)
             raise HTTPException(503, "Image generated but history recording failed. Do not retry yet." if mobile_test else "Could not record saved makeover; credit will be refunded.")
@@ -768,7 +780,7 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test, pr
             if finished is not True:
                 raise HTTPException(503, "Could not finalize makeover credit. Please contact support before retrying.")
         success = True
-        return {"image": f"data:image/png;base64,{image_b64}", "request_id": request_id}
+        return {"image": f"data:image/png;base64,{image_b64}", "request_id": request_id, "scope": scope}
     except HTTPException:
         raise
     except Exception as exc:
@@ -818,4 +830,5 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test, pr
             await asyncio.shield(cleanup_task)
         except asyncio.CancelledError:
             logger.warning("Client disconnected; credit cleanup continues request_id=%s", request_id)
+
 
