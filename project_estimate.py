@@ -148,7 +148,7 @@ def estimate_router(*, verified_customer, credit_config, pending_deletion, delet
             selected_model = model()
             result = await client().with_options(max_retries=0, timeout=45).responses.create(
                 model=selected_model, instructions=INSTRUCTIONS,
-                **({"reasoning": {"effort": "minimal"}} if selected_model.startswith("gpt-5-mini") else {}),
+                **({"reasoning": {"effort": "none"}} if selected_model.startswith("gpt-6.1-terra") else {"reasoning": {"effort": "minimal"}} if selected_model.startswith("gpt-5-mini") else {}),
                 input=json.dumps({"design_brief": claim["design_brief"], "us_zip": zip_code or None}),
                 text={"format": {"type": "json_schema", "name": "project_estimate", "strict": True, "schema": SCHEMA}},
                 max_output_tokens=1300, store=False)

@@ -19,6 +19,7 @@ import httpx
 from openai import AsyncOpenAI
 from PIL import Image, ImageOps
 from project_estimate import estimate_router
+from auto_scope import universal_edit_prompt, classify_scope, thumbnail_data
 from apple_production import production_apple_router, log_verifier_readiness
 
 load_dotenv()
@@ -540,7 +541,7 @@ app.include_router(estimate_router(
     pending_deletion=pending_deletion, deletion_processing_days=deletion_processing_days,
     reserve_generation=reserve_generation, claim_durable_attempt=claim_durable_attempt,
     release_generation=release_generation, client=client,
-    model=lambda: os.getenv("OPENAI_ESTIMATE_MODEL", "gpt-5-mini"),
+    model=lambda: os.getenv("OPENAI_ESTIMATE_MODEL", "gpt-6.1-terra"),
 ))
 
 
@@ -581,7 +582,7 @@ async def mobile_test_makeover(photo: UploadFile = File(...), request: str = For
                                budget: str = Form("Not specified"), authorization: str | None = Header(default=None),
                                x_mia_ai_consent: str | None = Header(default=None),
                                scope: Annotated[str, Form()] = "home"):
-    if scope not in ("home", "personal", "creative"):
+    if scope not in ("home", "personal", "creative", "auto"):
         raise HTTPException(400, "Choose a valid editing mode.")
     if scope != "home":
         if os.getenv("MIA_CREATIVE_BETA_ENABLED") != "true" or not durable_limits_enabled():
@@ -600,17 +601,17 @@ async def mobile_customer_makeover(photo: UploadFile = File(...), request: str =
                                   scope: Annotated[str, Form()] = "home"):
     if os.getenv("MIA_PUBLIC_MOBILE_ENABLED") != "true" or not durable_limits_enabled() or deletion_processing_days() is None:
         raise HTTPException(503, "Customer generation is not available yet.")
-    if scope not in ("home", "personal", "creative"):
+    if scope not in ("home", "personal", "creative", "auto"):
         raise HTTPException(400, "Choose a valid editing mode.")
     if scope != "home":
         if os.getenv("MIA_CREATIVE_PHOTOS_ENABLED") != "true":
             raise HTTPException(503, "Creative photo editing is not available yet.")
         if x_mia_ai_consent != "v2":
             raise HTTPException(400, "Confirm permission to edit the photo and AI photo sharing.")
-        return await run_makeover(photo, request, budget, authorization, mobile_test=False, precise_edit=True, scope=scope)
+        return await run_makeover(photo, request, budget, authorization, mobile_test=False, precise_edit=True, scope="auto")
     if x_mia_ai_consent not in ("v1", "v2"):
         raise HTTPException(400, "Please confirm AI photo sharing before generating.")
-    return await run_makeover(photo, request, budget, authorization, mobile_test=False, precise_edit=True)
+    return await run_makeover(photo, request, budget, authorization, mobile_test=False, precise_edit=True, scope="auto")
 
 
 def creative_edit_prompt(scope, request):
@@ -664,7 +665,7 @@ def log_image_usage(result, model, size):
 
 
 async def run_makeover(photo, request, budget, authorization, *, mobile_test, precise_edit=False, scope="home"):
-    if scope not in ("home", "personal", "creative") or (scope != "home" and not precise_edit):
+    if scope not in ("home", "personal", "creative", "auto") or (scope != "home" and not precise_edit):
         raise HTTPException(400, "Choose a valid editing mode.")
     if not request.strip() or len(request) > 1500 or len(budget) > 100:
         raise HTTPException(400, "Enter a makeover request (up to 1,500 characters).")
@@ -674,7 +675,7 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test, pr
     credit_config()  # Fail closed before starting an expensive request.
     buf = await normalized_image(photo)
     size = "1024x1024"
-    if scope != "home":
+    if scope in ("personal", "creative"):
         # Preserve portrait framing for full-body edits; respect existing home output.
         with Image.open(buf) as source:
             width, height = source.size
@@ -709,8 +710,11 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test, pr
             "Do not add text or watermarks. This is a visual concept, not a construction assurance. "
             f"Optional budget context: {budget}. Customer instructions: {request}"
         )
-    if scope != "home":
+    if scope == "auto":
+        prompt = universal_edit_prompt(request, budget)
+    elif scope != "home":
         prompt = creative_edit_prompt(scope, request)
+    scope_task = None
     try:
         if deletion_processing_days() is not None:
             # Mark the attempt before the RPC so an ambiguous network failure is cleaned up.
@@ -737,6 +741,13 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test, pr
             # Public mobile and opt-in creative test requests use text moderation.
             # Keep legacy home web/private-test behavior unchanged.
             await moderate_edit_instructions(image_client, request)
+        if scope == "auto":
+            # Classify independently while the normal image edit runs, never make a
+            # second image-generation request or deduct a second credit.
+            try:
+                scope_task = asyncio.create_task(classify_scope(image_client, thumbnail_data(buf), request))
+            except Exception:
+                logger.warning("Automatic scope thumbnail unavailable; estimate hidden.")
         model = configured_image_model()
         result = await image_client.images.edit(
             model=model,
@@ -745,6 +756,8 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test, pr
             size=size,
         )
         log_image_usage(result, model, size)
+        if scope == "auto":
+            scope = await scope_task if scope_task is not None else "creative"
         image_b64 = result.data[0].b64_json
         if not image_b64:
             raise ValueError("Image API did not return base64 image data")
@@ -801,6 +814,8 @@ async def run_makeover(photo, request, budget, authorization, *, mobile_test, pr
         )
         raise HTTPException(502, f"Image generation failed: {type(exc).__name__}. Check model access, billing, and image API parameters.") from exc
     finally:
+        if scope_task is not None and not scope_task.done():
+            scope_task.cancel()
         # Keep refund cleanup running even if Safari disconnects mid-request.
         async def cleanup():
             if reserved and not success:
