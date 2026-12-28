@@ -13,9 +13,12 @@ export const scopes = {
  creative:{label:'Creative photos',categoryLabel:'Your idea',categories:['Background','Fantasy scene','Pet portraits','Photo restoration','Photo enhancement','Artistic portraits'],styles:['Photorealistic','Cinematic','Illustrated','Vintage','Whimsical'],guided:'Create the selected photographic or artistic transformation in the selected style. Keep unrequested subjects and details recognizable, with appropriate clothing and age-appropriate content.',example:'e.g. Turn my photo into a whimsical woodland portrait with my dog.'}
 };
 export function normalizeScope(value){return Object.hasOwn(scopes,value)?value:'home';}
+export function automaticScope(enabled=creativePhotoEnabled){return enabled?'auto':'home';}
 export function requestScope(value,enabled=creativePhotoEnabled){
+ if(value==='auto'){if(!enabled)throw new Error('Automatic photo editing is not available yet.');return value;}
  if(!Object.hasOwn(scopes,value))throw new Error('Choose a valid editing mode.');
  if(value!=='home'&&!enabled)throw new Error('Creative photo editing is not available yet.');
  return value;
 }
 export function consentVersion(scope){return scope==='home'?'v1':'v2';}
+
