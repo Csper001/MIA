@@ -1,0 +1,153 @@
+name: Mia draft screenshot upload
+on:
+  push:
+    branches: [ops/asc-screenshots-20270102]
+    paths: [.github/workflows/mia-screenshot-upload.yml]
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Prepare private encrypted transport
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/mia-upload"
+          cd "$RUNNER_TEMP/mia-upload"
+          openssl req -x509 -newkey rsa:3072 -keyout key.pem -out cert.pem -nodes -days 1 -subj /CN=Mia-Screenshot-Upload >/dev/null 2>&1
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/.mia-screenshot-relay/cert.pem" -f message="Publish one-time screenshot encryption certificate" -f branch="$GITHUB_REF_NAME" -f content="$(base64 -w0 cert.pem)" --silent
+          echo "One-time encryption certificate ready."
+          for i in $(seq 1 90); do
+            if gh api "repos/$GITHUB_REPOSITORY/contents/.mia-screenshot-relay/manifest.json?ref=$GITHUB_REF_NAME" --jq .content 2>/dev/null | base64 -d > manifest.json && jq -e '.blobs | length > 0' manifest.json >/dev/null 2>&1; then break; fi
+            sleep 5
+          done
+          jq -e '.blobs | length > 0 and length <= 30' manifest.json >/dev/null
+          while IFS= read -r sha; do
+            [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/git/blobs/$sha" --jq .content | base64 -d >> bundle.cms
+          done < <(jq -r '.blobs[]' manifest.json)
+          openssl cms -decrypt -binary -inform DER -in bundle.cms -recip cert.pem -inkey key.pem -out bundle.zip
+          echo '0df440cbe0e49a68858db7b1e99e0680eee49d7933e6beca438a014645a4094b  bundle.zip' | sha256sum --check --status
+          rm -f key.pem bundle.cms
+          unzip -q bundle.zip
+          echo "Screenshot archive authenticated and decrypted only on runner."
+      - name: Upload draft storefront and private purchase-review screenshots
+        env:
+          ASC_IDENTIFIERS: ${{ secrets.ASC_MARKETING_IDENTIFIERS }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_MARKETING_PRIVATE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/mia-upload"
+          node <<'NODE'
+          const fs=require('node:fs'), crypto=require('node:crypto');
+          const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+          const identifiers=(process.env.ASC_IDENTIFIERS||'').trim();
+          const kid=identifiers.match(/\b[A-Z0-9]{10}\b/)?.[0], iss=identifiers.match(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i)?.[0];
+          const supplied=(process.env.ASC_PRIVATE_KEY||'').trim().replace(/^\uFEFF/,'').replace(/\\n/g,'\n');
+          const decoded=Buffer.from(supplied.replace(/\s/g,''),'base64');
+          const key=crypto.createPrivateKey(supplied.includes('-----BEGIN PRIVATE KEY-----')?supplied:decoded.toString('utf8').includes('-----BEGIN PRIVATE KEY-----')?decoded.toString('utf8'):{key:decoded,format:'der',type:'pkcs8'});
+          if(!kid||!iss||key.asymmetricKeyType!=='ec') throw Error('Invalid Apple credentials');
+          function jwt(){
+            const now=Math.floor(Date.now()/1000), enc=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+            const head=enc({alg:'ES256',kid,typ:'JWT'})+'.'+enc({iss,iat:now,exp:now+300,aud:'appstoreconnect-v1'});
+            return head+'.'+crypto.sign('sha256',Buffer.from(head),{key,dsaEncoding:'ieee-p1363'}).toString('base64url');
+          }
+          async function api(path,method='GET',body){
+            const response=await fetch('https://api.appstoreconnect.apple.com/'+path,{method,headers:{Authorization:'Bearer '+jwt(),Accept:'application/json','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(30000)});
+            const raw=await response.text();
+            let j={}; try{j=raw?JSON.parse(raw):{}}catch{}
+            if(!response.ok){const codes=(j.errors||[]).map(e=>e.code).filter(c=>/^[A-Z0-9_.]+$/.test(c)).join(',');throw Error(method+' '+path.split('?')[0].replace(/\/[0-9a-f-]{8,}/gi,'/ID')+' HTTP '+response.status+' '+codes)}
+            return j;
+          }
+          const rel=(type,id)=>({data:{type,id}}), data=(type,attributes,relationships)=>({data:{type,attributes,relationships}});
+          async function transfer(reserved, bytes, review=false){
+            const ops=reserved.attributes.uploadOperations;
+            if(!Array.isArray(ops)||!ops.length) throw Error('No upload operations');
+            for(const op of ops){
+              const url=new URL(op.url);
+              if(url.protocol!=='https:'||op.method!=='PUT'||op.offset<0||op.length<1||op.offset+op.length>bytes.length)throw Error('Invalid upload operation');
+              const headers=Object.fromEntries(op.requestHeaders.map(h=>[h.name,h.value]));
+              const response=await fetch(op.url,{method:'PUT',headers,body:bytes.subarray(op.offset,op.offset+op.length),redirect:'error',signal:AbortSignal.timeout(45000)});
+              if(!response.ok)throw Error('Asset byte transfer failed HTTP '+response.status);
+            }
+            const attributes=review?{uploaded:true,sourceFileChecksum:crypto.createHash('md5').update(bytes).digest('hex')}:{uploaded:true};
+            return (await api('v1/'+reserved.type+'/'+reserved.id,'PATCH',{data:{type:reserved.type,id:reserved.id,attributes}})).data;
+          }
+          async function verifyImage(type,id,review=false){
+            for(let i=0;i<35;i++){
+              const a=(await api('v1/'+type+'/'+id)).data.attributes;
+              const state=review?a.assetDeliveryState?.state:a.state;
+              if(review?state==='COMPLETE':['PREPARE_FOR_SUBMISSION','APPROVED'].includes(state))return a;
+              if(['FAILED','REJECTED','INVALID','UPLOAD_FAILED'].includes(state))throw Error('Asset processing failed: '+state);
+              await sleep(2500);
+            }
+            throw Error('Asset processing still pending');
+          }
+          async function main(){
+            const app='6845186047', product='6850937680';
+            const identity=(await api('v1/apps/'+app+'?fields%5Bapps%5D=bundleId,name')).data;
+            if(identity.attributes.bundleId!=='com.miahomeai.mobile')throw Error('Unexpected app');
+            const versions=(await api('v1/apps/'+app+'/appStoreVersions?limit=20')).data;
+            const version=versions.find(x=>x.attributes.platform==='IOS'&&x.attributes.versionString==='1.0');
+            if(!version||(version.attributes.appStoreState||version.attributes.appVersionState)!=='PREPARE_FOR_SUBMISSION')throw Error('Unexpected version state');
+            const build=(await api('v1/appStoreVersions/'+version.id+'/build')).data;
+            if(String(build.attributes.version)!=='32')throw Error('Wrong build selected');
+            const localizations=(await api('v1/appStoreVersions/'+version.id+'/appStoreVersionLocalizations?limit=50')).data;
+            const loc=localizations.find(x=>x.attributes.locale==='en-US');
+            if(!loc)throw Error('No US English localization');
+            console.log('Verified Mia 1.0, build 32, US English draft.');
+            let failure=false;
+            try{
+              const p=(await api('v2/inAppPurchases/'+product+'?include=appStoreReviewScreenshot')).data;
+              if(p.attributes.productId!=='com.miahomeai.mobile.credits3')throw Error('Unexpected product');
+              if(p.relationships.appStoreReviewScreenshot.data){console.log('Purchase review screenshot already present; left unchanged.');}
+              else{
+                const bytes=fs.readFileSync('mia-upload-1290/review/Credit_Pack_Review.png');
+                const a=(await api('v1/inAppPurchaseAppStoreReviewScreenshots','POST',data('inAppPurchaseAppStoreReviewScreenshots',{fileName:'Credit_Pack_Review.png',fileSize:bytes.length},{inAppPurchaseV2:rel('inAppPurchases',product)}))).data;
+                await transfer(a,bytes,true);await verifyImage(a.type,a.id,true);
+                console.log('Purchase review screenshot: COMPLETE');
+                const after=(await api('v2/inAppPurchases/'+product)).data;
+                console.log('Credit pack metadata state: '+after.attributes.state);
+              }
+            }catch(e){console.log('Purchase screenshot: '+e.message);failure=true;}
+            const group='IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE', placement='APP_SCREENSHOT';
+            const refs=(await api('v1/appAssetLibraryRefData?filter%5Bfeatures%5D=APP_STORE_VERSIONS')).data[0].attributes;
+            const mapping=refs.placementTypes.find(x=>x.placementTypeId===placement)?.specMappings.find(x=>x.placementGroupId===group);
+            const spec=refs.imageSpecs.find(s=>mapping?.specs.includes(s.specId)&&s.dimensions.minWidth===1290&&s.dimensions.maxWidth===1290&&s.dimensions.minHeight===2796&&s.dimensions.maxHeight===2796);
+            if(!spec)throw Error('Apple reference data does not accept requested dimensions/group');
+            const max=refs.features.find(x=>x.featureId==='APP_STORE_VERSIONS')?.placementPolicies.find(x=>x.placementType===placement)?.groupLimits.find(x=>x.groupIds.includes(group))?.maxCount;
+            if(max<10||!max)throw Error('Apple group limit below 10');
+            const existing=(await api('v1/appStoreVersionLocalizations/'+loc.id+'/placements?filter%5BplacementType%5D=APP_SCREENSHOT&filter%5BplacementGroup%5D='+group+'&limit=50')).data;
+            if(existing.length)throw Error('Existing storefront placements found; leaving unchanged');
+            const library=(await api('v1/apps/'+app+'/assetLibrary')).data;
+            if(library.type!=='appAssetLibraries')throw Error('Asset library identity invalid');
+            const files=fs.readdirSync('mia-upload-1290/store').filter(f=>/^\d{2}_[a-zA-Z_]+\.jpg$/.test(f)).sort();
+            if(files.length!==10)throw Error('Expected ten screenshots');
+            const assets=[];
+            for(const file of files){
+              const bytes=fs.readFileSync('mia-upload-1290/store/'+file);
+              const asset=(await api('v1/appAssetLibraryImages','POST',data('appAssetLibraryImages',{fileName:file,fileSize:bytes.length,category:'APP_SCREENSHOTS_AND_PREVIEWS',referenceName:'Mia 1.0 '+file.replace('.jpg','')},{assetLibrary:rel('appAssetLibraries',library.id)}))).data;
+              await transfer(asset,bytes);assets.push({asset,file});
+              console.log('Uploaded '+file);
+            }
+            await Promise.all(assets.map(async({asset,file})=>{const a=await verifyImage(asset.type,asset.id);if(a.specId!==spec.specId)throw Error('Unexpected processed image specification: '+file);}));
+            const placements=[];
+            for(const {asset,file} of assets){
+              const p=(await api('v1/appAssetLibraryPlacements','POST',data('appAssetLibraryPlacements',{placementType:placement,placementGroup:group},{image:rel(asset.type,asset.id),appStoreVersionLocalization:rel('appStoreVersionLocalizations',loc.id)}))).data;
+              placements.push(p.id);console.log('Placed '+file);
+            }
+            await api('v1/appAssetLibraryPlacementOrderingRequests','POST',data('appAssetLibraryPlacementOrderingRequests',{placementGroup:group},{orderedPlacements:{data:placements.map(id=>({type:'appAssetLibraryPlacements',id}))},appStoreVersionLocalization:rel('appStoreVersionLocalizations',loc.id)}));
+            const final=(await api('v1/appStoreVersionLocalizations/'+loc.id+'/placements?filter%5BplacementType%5D=APP_SCREENSHOT&filter%5BplacementGroup%5D='+group+'&sort=placementGroupPosition&limit=50')).data;
+            if(final.length!==10||final.some((p,i)=>p.id!==placements[i]))throw Error('Store placement count/order not verified');
+            console.log('Verified 10 ordered storefront screenshots in App Store Connect.');
+            console.log('No build, submission or payment settings changed.');
+            if(failure)process.exitCode=1;
+          }
+          main().catch(e=>{console.error('Screenshot operation stopped: '+e.message);process.exitCode=1;});
+          NODE
