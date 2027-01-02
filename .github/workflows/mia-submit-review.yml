@@ -1,0 +1,113 @@
+name: Mia combined app and credit-pack review submission
+on:
+  push:
+    branches: [ops/asc-review-20270102]
+    paths: [.github/workflows/mia-submit-review.yml]
+permissions: {}
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      ASC_IDENTIFIERS: ${{ secrets.ASC_MARKETING_IDENTIFIERS }}
+      ASC_PRIVATE_KEY: ${{ secrets.ASC_MARKETING_PRIVATE_KEY }}
+    steps:
+      - name: Verify and submit both review items only if eligible
+        shell: bash
+        run: |
+          node <<'NODE'
+          const crypto=require('node:crypto');
+          const s=(process.env.ASC_IDENTIFIERS||'').trim(),kid=s.match(/\b[A-Z0-9]{10}\b/)?.[0],iss=s.match(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i)?.[0];
+          const p=(process.env.ASC_PRIVATE_KEY||'').trim().replace(/^\uFEFF/,'').replace(/\\n/g,'\n'),bytes=Buffer.from(p.replace(/\s/g,''),'base64');
+          const key=crypto.createPrivateKey(p.includes('-----BEGIN PRIVATE KEY-----')?p:bytes.toString('utf8').includes('-----BEGIN PRIVATE KEY-----')?bytes.toString('utf8'):{key:bytes,format:'der',type:'pkcs8'});
+          if(!kid||!iss||key.asymmetricKeyType!=='ec')throw Error('Apple authentication configuration invalid');
+          function jwt(){const now=Math.floor(Date.now()/1000),b=x=>Buffer.from(JSON.stringify(x)).toString('base64url'), h=b({alg:'ES256',kid,typ:'JWT'})+'.'+b({iss,iat:now,exp:now+300,aud:'appstoreconnect-v1'});return h+'.'+crypto.sign('sha256',Buffer.from(h),{key,dsaEncoding:'ieee-p1363'}).toString('base64url')}
+          async function api(path,method='GET',body){
+            const r=await fetch('https://api.appstoreconnect.apple.com/'+path,{method,headers:{Authorization:'Bearer '+jwt(),Accept:'application/json','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(30000),redirect:'error'});
+            let j={};try{j=await r.json()}catch{}
+            if(!r.ok){const errs=(j.errors||[]).map(e=>e.code).filter(x=>/^[A-Z0-9_.]+$/.test(x));const pointers=(j.errors||[]).map(e=>e.source?.pointer).filter(x=>typeof x==='string'&&/^\/[a-zA-Z0-9/_-]+$/.test(x));const err=Error(method+' '+path.split('?')[0].replace(/\/[0-9a-f-]{8,}/gi,'/ID')+' HTTP '+r.status+' '+errs.join(',')+' '+pointers.join(','));err.status=r.status; throw err}
+            return j;
+          }
+          const rel=(type,id)=>({data:{type,id}}), link=(obj,k)=>obj.relationships?.[k]?.data?.id, state=v=>v.attributes.appStoreState||v.attributes.appVersionState;
+          const appId='6845186047',productId='6850937680', productSku='com.miahomeai.mobile.credits3';
+          const get=(path)=>api(path).then(r=>r.data);
+          async function main(){
+            const app=await get('v1/apps/'+appId+'?fields%5Bapps%5D=bundleId,name');
+            if(app.id!==appId||app.attributes.bundleId!=='com.miahomeai.mobile')throw Error('App identity mismatch');
+            const versions=await get('v1/apps/'+appId+'/appStoreVersions?limit=50');
+            let v=versions.find(x=>x.attributes.platform==='IOS'&&x.attributes.versionString==='1.0');
+            if(!v||!['PREPARE_FOR_SUBMISSION','READY_FOR_REVIEW','WAITING_FOR_REVIEW','IN_REVIEW'].includes(state(v)))throw Error('Unexpected app version state');
+            const base='v1/appStoreVersions/'+v.id;
+            const build=await get(base+'/build');
+            if(String(build?.attributes?.version)!=='32'||build.attributes.processingState!=='VALID'||build.attributes.expired===true)throw Error('Build 32 is not valid and selected');
+            console.log('Build 32 selected and valid; app version state: '+state(v));
+            const locs=await get(base+'/appStoreVersionLocalizations?limit=50'),loc=locs.find(x=>x.attributes.locale==='en-US');
+            if(!loc)throw Error('Missing US English localization');
+            const placements=await get('v1/appStoreVersionLocalizations/'+loc.id+'/placements?filter%5BplacementType%5D=APP_SCREENSHOT&filter%5BplacementGroup%5D=IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE&limit=50');
+            const complete=placements.filter(x=>x.attributes?.state==='PARENT_PREPARE_FOR_SUBMISSION'||x.attributes?.state==='PARENT_READY_FOR_REVIEW'||x.attributes?.state==='PARENT_WAITING_FOR_REVIEW'||x.attributes?.state==='PARENT_IN_REVIEW');
+            console.log('Storefront screenshots present: '+placements.length+'; ready/under review: '+complete.length);
+            if(placements.length!==10||complete.length!==10)throw Error('Screenshot readiness not verified');
+            const prod=await api('v2/inAppPurchases/'+productId+'?include=appStoreReviewScreenshot');
+            if(prod.data.attributes.productId!==productSku||prod.data.attributes.inAppPurchaseType!=='CONSUMABLE')throw Error('Unexpected credit pack');
+            const reviewshot=(prod.included||[]).find(x=>x.type==='inAppPurchaseAppStoreReviewScreenshots');
+            if(reviewshot?.attributes?.assetDeliveryState?.state!=='COMPLETE')throw Error('Credit screenshot not complete');
+            console.log('Credit pack state: '+prod.data.attributes.state+'; purchase review screenshot complete.');
+            const review=await get(base+'/appStoreReviewDetail');
+            const a=review.attributes;
+            const hasContact=['contactFirstName','contactLastName','contactPhone','contactEmail'].every(k=>typeof a[k]==='string'&&a[k].trim().length>0);
+            const hasDemo=!!(a.demoAccountRequired&&a.demoAccountName&&a.demoAccountPassword);
+            console.log('Review contact complete: '+hasContact+'; demo sign-in supplied: '+hasDemo+'; review notes present: '+!!a.notes);
+            if(!hasContact||!hasDemo)throw Error('App Review contact or demo login details missing');
+            const active=await get('v1/apps/'+appId+'/reviewSubmissions?filter%5Bplatform%5D=IOS&limit=50');
+            const pending=active.filter(x=>['READY_FOR_REVIEW','WAITING_FOR_REVIEW','IN_REVIEW'].includes(x.attributes.state));
+            if(pending.length>1)throw Error('Multiple active submissions; cannot safely choose');
+            let draft=pending[0];
+            if(draft&&draft.attributes.state!=='READY_FOR_REVIEW'){
+              const items=await get('v1/reviewSubmissions/'+draft.id+'/items?limit=50');
+              const purchases=await get('v2/inAppPurchases/'+productId+'/versions?limit=50');
+              const known=new Set(purchases.map(x=>x.id));
+              const appIncluded=items.some(x=>link(x,'appStoreVersion')===v.id),iapIncluded=items.some(x=>known.has(link(x,'inAppPurchaseVersion')));
+              console.log('Existing submission: '+draft.attributes.state+'; app included: '+appIncluded+'; credit pack included: '+iapIncluded);
+              if(!appIncluded||!iapIncluded)throw Error('Existing submission is not the requested combined submission; left unchanged');
+              console.log('Combined submission already sent; no duplicate action.');return;
+            }
+            if(!['READY_FOR_REVIEW','PREPARE_FOR_SUBMISSION'].includes(state(v)))throw Error('App not editable for requested review submission');
+            if(prod.data.attributes.state!=='READY_TO_SUBMIT'&&prod.data.attributes.state!=='READY_FOR_REVIEW')throw Error('Credit pack not ready for submission');
+            if(v.attributes.releaseType!=='MANUAL'){
+              await api(base,'PATCH',{data:{type:'appStoreVersions',id:v.id,attributes:{releaseType:'MANUAL'}}});
+              v=await get(base);
+            }
+            if(v.attributes.releaseType!=='MANUAL')throw Error('Manual release not confirmed');
+            console.log('Manual release verified.');
+            if(!draft){
+              draft=(await api('v1/reviewSubmissions','POST',{data:{type:'reviewSubmissions',attributes:{platform:'IOS'},relationships:{app:rel('apps',appId)}}})).data;
+              console.log('Created review draft.');
+            } else console.log('Reusing existing ready-for-review draft.');
+            const path='v1/reviewSubmissions/'+draft.id;
+            let items=await get(path+'/items?limit=50');
+            let purchases;
+            try{purchases=await get('v2/inAppPurchases/'+productId+'/versions?limit=50')}catch(e){console.log('Apple IAP version read unavailable: '+e.message);purchases=[]}
+            const known=new Set(purchases.map(x=>x.id));
+            const isApp=x=>link(x,'appStoreVersion')===v.id;
+            const isPack=x=>known.has(link(x,'inAppPurchaseVersion'));
+            if(items.some(x=>!isApp(x)&&!isPack(x)))throw Error('Unrelated review items in draft; stopped without submitting');
+            const add=async(name,type,id)=>api('v1/reviewSubmissionItems','POST',{data:{type:'reviewSubmissionItems',relationships:{reviewSubmission:rel('reviewSubmissions',draft.id),[name]:rel(type,id)}}});
+            if(!items.some(isApp)){await add('appStoreVersion','appStoreVersions',v.id);console.log('Added iOS version 1.0 to draft.')}
+            const pv=purchases.filter(x=>['PREPARE_FOR_SUBMISSION','READY_FOR_REVIEW'].includes(x.attributes.state));
+            if(!items.some(isPack)){
+              if(pv.length!==1){console.log('Could not resolve exactly one existing IAP draft version; Apple requires first IAP to be added in App Store Connect web UI. App draft retained, not submitted.');process.exitCode=2;return}
+              try{await add('inAppPurchaseVersion','inAppPurchaseVersions',pv[0].id);console.log('Added credit pack version to same draft.')}catch(e){console.log('First credit pack could not be added via API: '+e.message);console.log('App draft retained, not submitted.');process.exitCode=2;return}
+            }
+            items=await get(path+'/items?limit=50');
+            if(items.length!==2||items.filter(isApp).length!==1||items.filter(isPack).length!==1)throw Error('Both exact items not verified. Draft retained; not submitted.');
+            console.log('Both required items independently verified in one draft.');
+            await api(path,'PATCH',{data:{type:'reviewSubmissions',id:draft.id,attributes:{submitted:true}}});
+            const after=await get(path), appAfter=await get(base), packAfter=await get('v2/inAppPurchases/'+productId);
+            console.log('Final review submission state: '+after.attributes.state);
+            console.log('Final app version state: '+state(appAfter));
+            console.log('Final credit pack state: '+packAfter.attributes.state);
+            if(!['WAITING_FOR_REVIEW','IN_REVIEW'].includes(after.attributes.state))throw Error('Submission response not confirmed; inspect before retry');
+            console.log('COMBINED SUBMISSION CONFIRMED; manual release; no publication or new build.');
+          }
+          main().catch(e=>{console.error('Submission attempt stopped: '+e.message);process.exitCode=1});
+          NODE
