@@ -44,9 +44,18 @@ jobs:
             const locs=await get(base+'/appStoreVersionLocalizations?limit=50'),loc=locs.find(x=>x.attributes.locale==='en-US');
             if(!loc)throw Error('Missing US English localization');
             const placements=await get('v1/appStoreVersionLocalizations/'+loc.id+'/placements?filter%5BplacementType%5D=APP_SCREENSHOT&filter%5BplacementGroup%5D=IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE&limit=50');
-            const complete=placements.filter(x=>x.attributes?.state==='PARENT_PREPARE_FOR_SUBMISSION'||x.attributes?.state==='PARENT_READY_FOR_REVIEW'||x.attributes?.state==='PARENT_WAITING_FOR_REVIEW'||x.attributes?.state==='PARENT_IN_REVIEW');
-            console.log('Storefront screenshots present: '+placements.length+'; ready/under review: '+complete.length);
-            if(placements.length!==10||complete.length!==10)throw Error('Screenshot readiness not verified');
+            const pStates=placements.map(x=>x.attributes?.state??'not-returned');
+            console.log('Placement states: '+JSON.stringify([...new Set(pStates)]));
+            if(placements.length!==10||pStates.some(s=>/FAILED|INVALID|ERROR|ASSET_PROCESSING|REJECTED/i.test(s)))throw Error('Screenshot placement not ready');
+            const linked=await Promise.all(placements.map(async x=>{
+              const p=await get('v1/appAssetLibraryPlacements/'+x.id+'?include=image');
+              const imageId=link(p,'image')||link(x,'image');
+              if(!imageId)throw Error('Image relationship not returned');
+              const img=await get('v1/appAssetLibraryImages/'+imageId);
+              return {state:img.attributes?.state,valid:!!img.attributes?.imageAsset,spec:!!img.attributes?.specId};
+            }));
+            console.log('Storefront screenshot count: '+placements.length+'; image states: '+JSON.stringify([...new Set(linked.map(x=>x.state))])+'; assets with processed specs: '+linked.filter(x=>x.valid&&x.spec).length);
+            if(linked.some(x=>!['PREPARE_FOR_SUBMISSION','APPROVED','READY_FOR_REVIEW','READY_FOR_SUBMISSION','COMPLETE'].includes(x.state)||!x.valid||!x.spec))throw Error('Screenshot readiness not verified');
             const prod=await api('v2/inAppPurchases/'+productId+'?include=appStoreReviewScreenshot');
             if(prod.data.attributes.productId!==productSku||prod.data.attributes.inAppPurchaseType!=='CONSUMABLE')throw Error('Unexpected credit pack');
             const reviewshot=(prod.included||[]).find(x=>x.type==='inAppPurchaseAppStoreReviewScreenshots');
