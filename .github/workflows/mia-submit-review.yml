@@ -82,12 +82,15 @@ jobs:
             }
             if(!['READY_FOR_REVIEW','PREPARE_FOR_SUBMISSION'].includes(state(v)))throw Error('App not editable for requested review submission');
             if(prod.data.attributes.state!=='READY_TO_SUBMIT'&&prod.data.attributes.state!=='READY_FOR_REVIEW')throw Error('Credit pack not ready for submission');
+            v=await get(base+'?fields%5BappStoreVersions%5D=platform,versionString,releaseType,appStoreState,appVersionState');
+            console.log('Current release type: '+(v.attributes.releaseType??'not returned'));
             if(v.attributes.releaseType!=='MANUAL'){
-              await api(base,'PATCH',{data:{type:'appStoreVersions',id:v.id,attributes:{releaseType:'MANUAL'}}});
-              v=await get(base);
+              try{await api(base,'PATCH',{data:{type:'appStoreVersions',id:v.id,attributes:{releaseType:'MANUAL'}}});}catch(e){console.log('Manual release change not accepted: '+e.message)}
+              v=await get(base+'?fields%5BappStoreVersions%5D=platform,versionString,releaseType,appStoreState,appVersionState');
             }
-            if(v.attributes.releaseType!=='MANUAL')throw Error('Manual release not confirmed');
-            console.log('Manual release verified.');
+            const manual=v.attributes.releaseType==='MANUAL';
+            console.log('Manual release verified: '+manual+'; reported release type: '+(v.attributes.releaseType??'not returned'));
+            if(!manual)console.log('Will prepare a draft if allowed but not send for review without manual release.');
             if(!draft){
               draft=(await api('v1/reviewSubmissions','POST',{data:{type:'reviewSubmissions',attributes:{platform:'IOS'},relationships:{app:rel('apps',appId)}}})).data;
               console.log('Created review draft.');
@@ -110,6 +113,7 @@ jobs:
             items=await get(path+'/items?limit=50');
             if(items.length!==2||items.filter(isApp).length!==1||items.filter(isPack).length!==1)throw Error('Both exact items not verified. Draft retained; not submitted.');
             console.log('Both required items independently verified in one draft.');
+            if(!manual){console.log('Draft contains both items but release is not manual. Not submitted.');process.exitCode=2;return;}
             await api(path,'PATCH',{data:{type:'reviewSubmissions',id:draft.id,attributes:{submitted:true}}});
             const after=await get(path), appAfter=await get(base), packAfter=await get('v2/inAppPurchases/'+productId);
             console.log('Final review submission state: '+after.attributes.state);
